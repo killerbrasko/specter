@@ -156,7 +156,7 @@ end
 local gui = new("ScreenGui","SpektrUI",nil,{
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
-    DisplayOrder = 10,
+    DisplayOrder = 2147483647,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 })
 
@@ -4361,8 +4361,22 @@ end)
 end
 mountInterior()
 local previous = playerGui:FindFirstChild("SpektrUI")
+if not previous then
+    pcall(function() previous = game:GetService("CoreGui"):FindFirstChild("SpektrUI") end)
+end
 if previous and previous:IsA("ScreenGui") then previous:Destroy() end
-gui.Parent = playerGui
+-- core gui (or hui) so the menu draws over the roblox pause menu
+local uiparent = playerGui
+do
+    local okh, hui = pcall(function() return gethui and gethui() end)
+    if okh and hui then
+        uiparent = hui
+    else
+        local okc, core = pcall(function() return game:GetService("CoreGui") end)
+        if okc and core then uiparent = core end
+    end
+end
+gui.Parent = uiparent
 getgenv().SpektrUI = gui
 fit()
 
