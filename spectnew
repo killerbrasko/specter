@@ -1,0 +1,4465 @@
+local env = (type(getgenv) == "function" and getgenv().SpektrEnv) or {}
+local ctx = env.ctx
+local UserInterface = env.core or (type(getgenv) == "function" and getgenv().uishit)
+
+do
+    local function SpecterSweepPreload()
+        pcall(function()
+            local seen, assets = {}, {}
+            local root = getgenv().SpecterUIRoot
+            if root then
+                for _, d in ipairs(root:GetDescendants()) do
+                    if(d:IsA("ImageLabel") or d:IsA("ImageButton")) and d.Image ~= "" and not seen[d.Image] then
+                        seen[d.Image] = true
+                        assets[#assets + 1] = d.Image
+                    end
+                end
+            end
+            for _, plr in ipairs(game:GetService("Players"):GetPlayers()) do
+                local url = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(plr.UserId) .. "&w=100&h=100"
+                if not seen[url] then seen[url] = true assets[#assets + 1] = url end
+            end
+            local saved = getgenv().SavedSkins
+            if type(saved) == "table" then
+                for _, data in ipairs(saved) do
+                    if type(data) == "table" then
+                        local id = data.previewId or data.skinId
+                        if type(id) == "string" and id ~= "" and not seen[id] then
+                            seen[id] = true assets[#assets + 1] = id
+                        end
+                    end
+                end
+            end
+            local cp = game:GetService("ContentProvider")
+            local i = 1
+            while i <= #assets do
+                local chunk = {}
+                for j = i, math.min(i + 39, #assets) do chunk[#chunk + 1] = assets[j] end
+                pcall(function() cp:PreloadAsync(chunk) end)
+                taskwait()
+                i += 40
+            end
+        end)
+    end
+    getgenv().SpecterSweepPreload = SpecterSweepPreload
+    taskspawn(function()
+        taskwait(2)
+        SpecterSweepPreload()
+    end)
+    pcall(function()
+        game:GetService("Players").PlayerAdded:Connect(function(plr)
+            taskwait(1)
+            pcall(function()
+                game:GetService("ContentProvider"):PreloadAsync({ "rbxthumb://type=AvatarHeadShot&id=" .. tostring(plr.UserId) .. "&w=100&h=100" })
+            end)
+        end)
+    end)
+    taskspawn(function()
+        for _ = 1, 20 do
+            if UserInterface.RefreshSkinGrid then break end
+            taskwait(0.5)
+        end
+        local prev = UserInterface.RefreshSkinGrid
+        if type(prev) == "function" and not getgenv().SpecterSkinPreloadWrapped then
+            getgenv().SpecterSkinPreloadWrapped = true
+            UserInterface.RefreshSkinGrid = function(...)
+                local r = table.pack(prev(...))
+                taskspawn(SpecterSweepPreload)
+                return table.unpack(r, 1, r.n)
+            end
+        end
+    end)
+end
+
+
+local player = game:GetService("Players").LocalPlayer
+assert(player, "Spektr requires a client-side context.")
+local playerGui = player:WaitForChild("PlayerGui")
+
+local LOGO_ID = "98061578275156"
+local PROFILE_NAME = "Spektr"
+local BUILD = "2026.12.18"
+local launchAccount = type(ctx)=="table" and rawget(ctx,"account") or nil
+
+local function rgb(r,g,b)
+    return Color3.fromRGB(r,g,b)
+end
+
+local function new(className, name, parent, props)
+    local object = Instance.new(className)
+    object.Name = name
+    for k,v in pairs(props or {}) do
+        object[k] = v
+    end
+    object.Parent = parent
+    return object
+end
+
+local function corner(parent, radius)
+    return new("UICorner","Corner",parent,{
+        CornerRadius = UDim.new(0,radius)
+    })
+end
+
+local function stroke(parent, color, alpha, thickness)
+    return new("UIStroke","Border",parent,{
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Color = color,
+        Transparency = alpha or 0,
+        Thickness = thickness or 1
+    })
+end
+
+local function gradient(parent, stops, rotation)
+    local points = {}
+    for _,v in ipairs(stops) do
+        points[#points+1] = ColorSequenceKeypoint.new(v[1],rgb(v[2],v[3],v[4]))
+    end
+    return new("UIGradient","Surface",parent,{
+        Color = ColorSequence.new(points),
+        Rotation = rotation or 90
+    })
+end
+
+local function frame(parent,name,x,y,w,h,fill,alpha,z)
+    return new("Frame",name,parent,{
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundColor3 = fill or rgb(255,255,255),
+        BackgroundTransparency = alpha or 0,
+        BorderSizePixel = 0,
+        ZIndex = z or 1
+    })
+end
+
+local function text(parent,name,value,x,y,w,h,size,fill,font)
+    return new("TextLabel",name,parent,{
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundTransparency = 1,
+        Text = value,
+        TextSize = size,
+        Font = font or Enum.Font.GothamMedium,
+        TextColor3 = fill,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    })
+end
+
+local function line(parent,name,x,y,w,h,fill,rotation)
+    local item = frame(parent,name,x,y,w,h,fill,0)
+    item.Rotation = rotation or 0
+    return item
+end
+
+local gui = new("ScreenGui","SpektrUI",nil,{
+    IgnoreGuiInset = true,
+    ResetOnSpawn = false,
+    DisplayOrder = 10,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+})
+
+local root = new("Frame","Viewport",gui,{
+    Size = UDim2.fromScale(1,1),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0
+})
+
+local W,H = 942,700
+local canvas = new("Frame","Canvas",root,{
+    AnchorPoint = Vector2.new(0.5,0.5),
+    Position = UDim2.fromScale(0.5,0.5),
+    Size = UDim2.fromOffset(W,H),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0
+})
+local scale = new("UIScale","ReferenceScale",canvas,{Scale=1})
+local zoom,dragSpeed=1,32
+local BASESCALE = 0.9
+local function fit()
+    local size = root.AbsoluteSize
+    if size.X < 1 or size.Y < 1 then
+        local camera = workspace.CurrentCamera
+        size = camera and camera.ViewportSize or Vector2.new(1280,720)
+    end
+    scale.Scale = math.min(size.X / 2048, size.Y / 942) * zoom * BASESCALE
+end
+
+for i=3,1,-1 do
+    local spread = i * 2
+    local sh = frame(canvas,"Shadow"..i,-spread,-spread,W+spread*2,H+spread*2,
+        rgb(0,0,0),0.965+i*0.008,1)
+    corner(sh,8+spread)
+end
+
+local surfaceinfo=setmetatable({},{__mode="k"})
+local windowgradient,windowgradientoriginal
+local window = frame(canvas,"Window",0,0,W,H,rgb(255,255,255),0,2)
+window.ClipsDescendants = true
+corner(window,8)
+stroke(window,rgb(27,27,27),0.3,1)
+windowgradient=gradient(window,{
+    {0.000,14,14,14},
+    {0.085,13,13,13},
+    {0.090,10,10,10},
+    {0.158,10,10,10},
+    {0.185,14,14,14},
+    {0.985,14,14,14},
+    {1.000,13,13,13}
+},90)
+windowgradientoriginal=windowgradient.Color
+
+local header = frame(window,"Header",0,0,W,62,nil,1,2)
+local subnav = frame(window,"SubNavigation",0,63,W,48,nil,1,2)
+
+local brand = frame(header,"Brand",5,0,178,61,nil,1)
+brand.ClipsDescendants = true
+local LOGO_HEIGHT = 84
+local logo = new("ImageLabel","SpektrLogo",brand,{
+    AnchorPoint = Vector2.new(0.5,0.5),
+    Position = UDim2.fromScale(0.5,0.5),
+    Size = UDim2.fromOffset(178,LOGO_HEIGHT),
+    BackgroundTransparency = 1,
+    Image = "rbxassetid://"..LOGO_ID,
+    ScaleType = Enum.ScaleType.Fit,
+    ImageColor3 = rgb(255,255,255),
+    ImageTransparency = 0,
+    ZIndex = 3
+})
+
+line(window,"HeaderDivider",0,61,W,1,rgb(22,22,22))
+line(window,"SubNavigationDivider",22,110,901,1,rgb(23,23,23))
+
+local onTab
+local function buildTabs(parent, specs, activeIndex, height, selectedColor, idleColor, underlineColor, changed)
+    local buttons = {}
+    local function select(index)
+        if changed then changed(index) end
+        if parent==header and onTab then onTab(index) end
+        for i, item in ipairs(buttons) do
+            local active = i == index
+            item.Button.TextColor3 = active and selectedColor or idleColor
+            item.Underline.Visible = active
+        end
+    end
+    for i, spec in ipairs(specs) do
+        local name,x,w,markWidth = spec[1],spec[2],spec[3],spec[4]
+        local button = new("TextButton",name,parent,{
+            Position = UDim2.fromOffset(x,0),
+            Size = UDim2.fromOffset(w,height),
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            Font = Enum.Font.GothamMedium,
+            Text = name,
+            TextSize = 15,
+            TextColor3 = idleColor,
+            ZIndex = 2
+        })
+        local mark = new("Frame","Underline",button,{
+            AnchorPoint = Vector2.new(0.5,0),
+            Position = UDim2.new(0.5,0,1,-2),
+            Size = UDim2.fromOffset(markWidth,2),
+            BackgroundColor3 = underlineColor,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 3
+        })
+        buttons[i] = {Button=button,Underline=mark}
+        local index = i
+        button.Activated:Connect(function() select(index) end)
+    end
+    select(activeIndex)
+    return select
+end
+
+local mainSelect=buildTabs(header,{
+    {"Assistance",183,100,77},
+    {"Visuals",283,72,49},
+    {"Inventory",355,91,71},
+    {"Misc",446,54,36},
+    {"Settings",500,88,60}
+},2,62,rgb(222,222,222),rgb(109,109,109),rgb(133,150,166))
+
+local openSearch
+local search = new("TextButton","Search",header,{
+    Position=UDim2.fromOffset(599,12),
+    Size=UDim2.fromOffset(40,40),
+    BackgroundTransparency=1,
+    AutoButtonColor=false,
+    BorderSizePixel=0,
+    Text="",
+    ZIndex=3
+})
+local iconColor=rgb(145,145,145)
+local searchRing=frame(search,"Lens",10,10,13,13,nil,1,4)
+corner(searchRing,7)
+stroke(searchRing,iconColor,0.06,1.7)
+local handle=line(search,"Handle",21,22,8,2,iconColor,45)
+handle.ZIndex=4
+corner(handle,1)
+search.Activated:Connect(function()
+    if openSearch then openSearch() end
+end)
+
+local profile = frame(header,"ProfileSelector",648,14,117,35,rgb(27,27,27),0)
+corner(profile,5)
+stroke(profile,rgb(38,38,38),0.26,1)
+
+local disk = frame(profile,"SaveIcon",14,10,13,13,nil,1)
+corner(disk,2)
+stroke(disk,rgb(143,143,143),0.15,1)
+local diskTop = frame(disk,"DiskTop",3,0,7,5,nil,1)
+stroke(diskTop,rgb(143,143,143),0.2,1)
+local diskLabel = frame(disk,"DiskLabel",3,8,7,4,nil,1)
+stroke(diskLabel,rgb(143,143,143),0.2,1)
+text(profile,"ProfileName",PROFILE_NAME,30,0,57,35,14,rgb(159,159,159))
+local chevronLeft = line(profile,"ChevronLeft",88,16,8,1.6,rgb(133,133,133),45)
+local chevronRight = line(profile,"ChevronRight",93,16,8,1.6,rgb(133,133,133),-45)
+corner(chevronLeft,1)
+corner(chevronRight,1)
+
+local headerTimeLabel=text(header,"TimeLabel","Time left",773,10,114,20,12,rgb(155,156,162))
+headerTimeLabel.TextXAlignment=Enum.TextXAlignment.Right
+local headerRemaining=text(header,"TimeLeft","Unavailable",773,28,114,24,14,rgb(232,232,234))
+headerRemaining.TextXAlignment=Enum.TextXAlignment.Right
+local badge=new("TextButton","Badge",header,{
+    Position=UDim2.fromOffset(895,16),
+    Size=UDim2.fromOffset(29,29),
+    BackgroundColor3=rgb(27,27,27),
+    BorderSizePixel=0,
+    AutoButtonColor=false,
+    Text=game.Players.LocalPlayer.Name:sub(1, 1):upper(),
+    TextSize=14,
+    Font=Enum.Font.GothamBold,
+    TextColor3=rgb(207,207,207),
+    ZIndex=3
+})
+corner(badge,15)
+badge.Activated:Connect(function() mainSelect(5) end)
+
+local area = frame(window,"Content",18,130,905,552,nil,1)
+area.ClipsDescendants = true
+
+local function panel(name,x,y,w,h)
+    local item = frame(area,name,x,y,w,h,rgb(255,255,255),0)
+    corner(item,4)
+    stroke(item,rgb(28,28,28),0.48,1)
+    gradient(item,{
+        {0,21,21,21},
+        {0.12,20,20,20},
+        {0.90,20,20,20},
+        {1,19,19,19}
+    },90)
+    return item
+end
+
+local inputService = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
+local current = Vector2.new(0,0)
+local target = current
+local pointer, origin, initial, motion
+local connections = {}
+
+local function listen(signal, callback)
+    table.insert(connections,signal:Connect(callback))
+end
+
+local function constrain(offset)
+    local size = root.AbsoluteSize
+    local x = math.max(0,(size.X-W*scale.Scale)/2)
+    local y = math.max(0,(size.Y-H*scale.Scale)/2)
+    return Vector2.new(math.clamp(offset.X,-x,x),math.clamp(offset.Y,-y,y))
+end
+
+local function place(offset)
+    current = offset
+    canvas.Position = UDim2.new(0.5,offset.X,0.5,offset.Y)
+end
+
+local function stopMotion()
+    if motion then
+        motion:Disconnect()
+        motion = nil
+    end
+end
+
+local function cancelDrag()
+    pointer = nil
+    stopMotion()
+    target = current
+end
+
+local function animate(dt)
+    if (target-current).Magnitude < 0.2 then
+        place(target)
+        stopMotion()
+    else
+        place(current:Lerp(target,1-math.exp(-dragSpeed*dt)))
+    end
+end
+
+local function beginDrag(input)
+    if pointer or not gui.Enabled then return end
+    local kind = input.UserInputType
+    if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
+    cancelDrag()
+    pointer = input
+    origin = Vector2.new(input.Position.X,input.Position.Y)
+    initial = current
+end
+
+for _,bounds in ipairs({{0,183},{773,114}}) do
+    local grip = frame(header,"DragHandle",bounds[1],0,bounds[2],62,nil,1,6)
+    grip.Active = true
+    grip.InputBegan:Connect(beginDrag)
+end
+
+listen(inputService.InputChanged,function(input)
+    if not pointer then return end
+    if pointer.UserInputType == Enum.UserInputType.Touch then
+        if input ~= pointer then return end
+    elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
+        return
+    end
+    target = constrain(initial + Vector2.new(input.Position.X,input.Position.Y) - origin)
+    if not motion then motion = runService.RenderStepped:Connect(animate) end
+end)
+
+listen(inputService.InputEnded,function(input)
+    if pointer and (input == pointer or
+        (pointer.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)) then
+        pointer = nil
+    end
+end)
+
+listen(inputService.InputBegan,function(input, gameprocessed)
+    if gameprocessed or inputService:GetFocusedTextBox() then return end
+    local menuKey = type(getgenv)=="function" and getgenv().CurrentMenuKey or "RightShift"
+    if type(menuKey) ~= "string" or menuKey == "" then menuKey = "RightShift" end
+    local mousebutton = menuKey == "MB2" and "MouseButton2" or menuKey == "MB1" and "MouseButton1"
+    if input.KeyCode.Name ~= menuKey and input.UserInputType.Name ~= mousebutton then return end
+    cancelDrag()
+    if type(getgenv)=="function" and getgenv().SpecterUIMode == "legacy" then return end
+    gui.Enabled = not gui.Enabled
+end)
+
+listen(inputService.WindowFocusReleased,cancelDrag)
+listen(root:GetPropertyChangedSignal("AbsoluteSize"),function()
+    cancelDrag()
+    fit()
+    place(constrain(current))
+    target = current
+end)
+
+gui.Destroying:Connect(function()
+    cancelDrag()
+    for _,connection in ipairs(connections) do connection:Disconnect() end
+end)
+
+local white,muted,base = rgb(232,232,234),rgb(155,156,162),rgb(31,31,34)
+local surfaces,swatches = {},{}
+local accent = rgb(133,150,166)
+local tint = rgb(9,9,10)
+local settings = frame(window,"SettingsPage",18,72,905,610,nil,1,3)
+local function box(p,n,x,y,w,h)
+    local f=frame(p,n,x,y,w,h,tint,0)
+    corner(f,5)
+    local edge=stroke(f,rgb(48,48,52),0.55)
+    surfaceinfo[f]={key="panel",default=tint}
+    surfaceinfo[edge]={key="borders",default=rgb(48,48,52)}
+    table.insert(surfaces,f)
+    return f
+end
+local function label(p,v,x,y,w,size,c)
+    local l=text(p,"Label",v,x,y,w,30,size,c or white)
+    l.TextXAlignment=Enum.TextXAlignment.Left
+    return l
+end
+local function key(p,v,x,y,w,h,fn)
+    local b=new("TextButton",v,p,{
+        Size=UDim2.fromOffset(w,h),Position=UDim2.fromOffset(x,y),
+        Font=Enum.Font.GothamMedium,TextSize=14,TextColor3=white,
+        BackgroundColor3=base,BorderSizePixel=0,Text=v
+    })
+    corner(b,4)
+    b.Activated:Connect(fn)
+    surfaceinfo[b]={key="controls",default=base}
+    return b
+end
+local function field(p,n,hint,x,y,w,h)
+    local b=new("TextBox",n,p,{
+        Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),
+        BackgroundColor3=rgb(12,12,14),BorderSizePixel=0,
+        Font=Enum.Font.Gotham,TextSize=14,TextColor3=white,
+        PlaceholderText=hint,PlaceholderColor3=muted,Text="",
+        TextXAlignment=Enum.TextXAlignment.Left,ClearTextOnFocus=false
+    })
+    corner(b,4)
+    new("UIPadding","Inset",b,{PaddingLeft=UDim.new(0,13),PaddingRight=UDim.new(0,13)})
+    surfaceinfo[b]={key="controls",default=rgb(12,12,14)}
+    return b
+end
+local function hex(c)
+    return string.format("#%02X%02X%02X",math.floor(c.R*255+.5),math.floor(c.G*255+.5),math.floor(c.B*255+.5))
+end
+local function parse(v)
+    local code=v:match("^%s*#?(%x%x%x%x%x%x)%s*$")
+    if code then return rgb(tonumber(code:sub(1,2),16),tonumber(code:sub(3,4),16),tonumber(code:sub(5,6),16)) end
+end
+local function resizeUI()
+    cancelDrag()
+    fit()
+    place(constrain(current))
+    target=current
+end
+local displayPage,refreshAccount
+local function show(i)
+    area.Visible=i<=4
+    subnav.Visible=i<=4
+    window.SubNavigationDivider.Visible=i<=4
+    settings.Visible=i==5
+    if i==5 and refreshAccount then refreshAccount() end
+    if displayPage then displayPage(i) end
+end
+onTab=show
+show(2)
+local function flat(p,v,x,y,w,h,fn)
+    local b=key(p,v,x,y,w,h,fn)
+    b.BackgroundTransparency=1
+    b.TextColor3=muted
+    b.MouseEnter:Connect(function() b.BackgroundTransparency=.35 end)
+    b.MouseLeave:Connect(function() b.BackgroundTransparency=1 end)
+    return b
+end
+local function rule(p,x,y,w)
+    line(p,"Divider",x,y,w,1,rgb(37,37,40))
+end
+local function section(p,v)
+    label(p,v,19,9,380,12,muted)
+end
+
+local account=box(settings,"Account",1,10,446,301)
+local appearance=box(settings,"Appearance",1,325,446,281)
+local windowSettings=box(settings,"Window",461,10,443,301)
+local controls=box(settings,"Controls",461,325,443,281)
+section(account,"ACCOUNT")
+section(appearance,"APPEARANCE")
+section(windowSettings,"UI CUSTOMIZATION")
+section(controls,"CONTROLS")
+
+local function accountRow(name,caption,y)
+    label(account,caption,19,y,155,14,muted)
+    local value=text(account,name,"Unavailable",177,y,249,30,14,white)
+    value.TextXAlignment=Enum.TextXAlignment.Right
+    if y<240 then rule(account,19,y+37,407) end
+    return value
+end
+
+local robloxName=accountRow("RobloxUsername","Roblox username",44)
+local linkedName=accountRow("AccountUsername","Discord / username",93)
+local buildValue=accountRow("CurrentBuild","Current build",142)
+local planValue=accountRow("Subscription","Subscription",191)
+local remainingValue=accountRow("TimeRemaining","Time left",240)
+robloxName.Text=player.Name
+buildValue.Text=BUILD
+
+local plans={
+    daily="Daily",day="Daily",["1day"]="Daily",["1days"]="Daily",
+    weekly="Weekly",week="Weekly",["7day"]="Weekly",["7days"]="Weekly",
+    monthly="Monthly",month="Monthly",["30day"]="Monthly",["30days"]="Monthly",
+    quarterly="90 Days",["90day"]="90 Days",["90days"]="90 Days",
+    lifetime="Lifetime",custom="Custom"
+}
+
+local function readAccount()
+    if type(launchAccount)=="table" then return launchAccount end
+    if type(getgenv)=="function" then
+        local ok,environment=pcall(getgenv)
+        if ok and type(environment)=="table" then
+            local data=rawget(environment,"SpecterAccount")
+            if type(data)=="table" then return data end
+        end
+    end
+    return {}
+end
+
+local function displayValue(value)
+    if type(value)~="string" and type(value)~="number" then return nil end
+    local cleaned=tostring(value):gsub("%c"," "):match("^%s*(.-)%s*$")
+    if cleaned=="" then return nil end
+    return cleaned
+end
+
+local function remainingTime(plan,expiresAt)
+    if plan=="Lifetime" then return "Lifetime" end
+    if type(expiresAt)~="number" and type(expiresAt)~="string" then return "Unavailable" end
+    local expiry=tonumber(expiresAt)
+    if not expiry or expiry~=expiry or expiry<=0 or expiry==math.huge then return "Unavailable" end
+    if expiry>=1000000000000 then expiry=math.floor(expiry/1000) end
+    local seconds=math.max(0,math.floor(expiry-os.time()))
+    if seconds==0 then return "Expired" end
+    local days=math.floor(seconds/86400)
+    local hours=math.floor(seconds/3600)%24
+    local minutes=math.floor(seconds/60)%60
+    if days>0 then return string.format("%dd %dh",days,hours) end
+    if hours>0 then return string.format("%dh %02dm",hours,minutes) end
+    if minutes>0 then return string.format("%dm %02ds",minutes,seconds%60) end
+    return string.format("%ds",seconds)
+end
+
+local function updateText(object,value)
+    if object.Text~=value then object.Text=value end
+end
+
+refreshAccount=function()
+    local data=readAccount()
+    local rawPlan=displayValue(rawget(data,"plan"))
+    local plan=rawPlan and plans[(rawPlan:lower():gsub("[%s_%-]",""))]
+    local remaining=remainingTime(plan,rawget(data,"expiresAt"))
+    updateText(robloxName,player.Name)
+    updateText(linkedName,displayValue(rawget(data,"discordUsername")) or displayValue(rawget(data,"username")) or "Unavailable")
+    updateText(buildValue,displayValue(rawget(data,"build")) or BUILD)
+    updateText(planValue,plan or "Unavailable")
+    updateText(remainingValue,remaining)
+    updateText(headerRemaining,remaining)
+end
+
+refreshAccount()
+task.spawn(function()
+    if type(launchAccount)=="table" and launchAccount.plan and launchAccount.discordUsername then return end
+    if type(ctx)~="table" then warn("[Specter Account] Runtime context unavailable") return end
+    local metadataStatus
+    local ok,account=pcall(function()
+        local token=ctx.accessToken
+        if type(ctx.getAccessToken)=="function" then
+            local good,current=pcall(ctx.getAccessToken)
+            if good and type(current)=="string" then token=current end
+        end
+        if type(token)~="string" or #token<32 or type(ctx.installationId)~="string" or type(ctx.scriptId)~="string" then
+            error("Runtime context invalid",0)
+        end
+        local requestFn=(type(syn)=="table" and type(syn.request)=="function" and syn.request)
+            or (type(http_request)=="function" and http_request)
+            or (type(request)=="function" and request)
+        if type(requestFn)~="function" then error("HTTP unavailable",0) end
+        local http=game:GetService("HttpService")
+        local function accountOrigin()
+            local eu="https://eu-1.sinfulmanagement.com"
+            local us="https://sinauth.sinfulmanagement.com"
+            local gl="https://g-1.sinfulmanagement.com"
+            local ok,cc=pcall(function()
+                local pl=game:GetService("Players").LocalPlayer
+                if not pl then return nil end
+                return game:GetService("LocalizationService"):GetCountryRegionForPlayerAsync(pl)
+            end)
+            if ok and type(cc)=="string" and cc:match("^%a%a$") then
+                cc=string.upper(cc)
+                if cc~="XX" and cc~="ZZ" then
+                    if string.find(" AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GE GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SK SM TR UA VA XK "," "..cc.." ",1,true) then return eu end
+                    if string.find(" AG AI AR AW BB BL BM BO BQ BR BS BZ CA CL CO CR CU CW DM DO EC FK GD GF GL GP GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PM PR PY SR SV SX TC TT US UY VC VE VG VI "," "..cc.." ",1,true) then return us end
+                    return gl
+                end
+            end
+            local ha,off=pcall(function() return (os.time(os.date("*t"))-os.time(os.date("!*t")))/3600 end)
+            if ha and type(off)=="number" then
+                if off>=-1 and off<5 then return eu end
+                if off>=-10 and off<=-3 then return us end
+            end
+            return gl
+        end
+        local response=requestFn({
+            Url=accountOrigin().."/v2/runtime/account-metadata",
+            Method="POST",
+            Headers={["Authorization"]="Bearer "..token,["X-Installation-Id"]=ctx.installationId,["Content-Type"]="application/json",["Cache-Control"]="no-store"},
+            Body=http:JSONEncode({scriptId=ctx.scriptId})
+        })
+        local status=type(response)=="table" and tonumber(response.StatusCode or response.Status) or 0
+        metadataStatus=status
+        if status~=200 then error("HTTP "..tostring(status),0) end
+        local result=http:JSONDecode(response.Body or response.body or "")
+        if type(result)~="table" or result.ok~=true or type(result.account)~="table" then error("Metadata unavailable",0) end
+        return result.account
+    end)
+    if ok and type(account)=="table" then
+        launchAccount=account
+        if gui.Parent then refreshAccount() end
+    else
+        warn("[Specter Account] Metadata request unavailable (HTTP "..tostring(metadataStatus or "none")..")")
+    end
+end)
+
+local accountElapsed=0
+listen(runService.Heartbeat or runService.RenderStepped,function(dt)
+    if not gui.Enabled then return end
+    accountElapsed=accountElapsed+dt
+    if accountElapsed<1 then return end
+    accountElapsed=accountElapsed%1
+    refreshAccount()
+end)
+listen(gui:GetPropertyChangedSignal("Enabled"),function()
+    if gui.Enabled then refreshAccount() end
+end)
+
+label(appearance,"Accent",19,47,180,15)
+local custom=field(appearance,"Hex","#8596A6",293,44,133,35)
+local sample=frame(appearance,"Accent",257,50,23,23,accent,0)
+corner(sample,5)
+local status=label(appearance,"",19,130,400,13,rgb(247,151,142))
+rule(appearance,19,161,407)
+label(appearance,"Panel color",19,175,210,15)
+local paneButtons={}
+local dragButtons={}
+local shadow,toggleDot
+local logoValue=text(windowSettings,"LogoSize","84",313,48,69,36,14,white)
+local zoomValue=text(windowSettings,"Zoom","100%",313,105,69,36,14,white)
+
+local function shadows(enabled)
+    for i=1,3 do canvas["Shadow"..i].Visible=enabled end
+    shadow.BackgroundColor3=enabled and accent or base
+    toggleDot.Position=UDim2.fromOffset(enabled and 21 or 3,3)
+    toggleDot.BackgroundColor3=enabled and rgb(12,12,14) or muted
+end
+
+local function speed(v)
+    dragSpeed=v
+    for k,b in pairs(dragButtons) do
+        b.TextColor3=k==v and white or muted
+        b.BackgroundTransparency=k==v and 0 or 1
+    end
+end
+
+local function refreshMarks(parent)
+    if not parent then return end
+    for _,button in ipairs(parent:GetChildren()) do
+        local mark=button:FindFirstChild("Underline")
+        if mark then mark.BackgroundColor3=accent end
+    end
+end
+
+local function updateAccent()
+    local value=hex(accent)
+    custom.Text=value
+    status.Text=""
+    sample.BackgroundColor3=accent
+    refreshMarks(header)
+    refreshMarks(subnav:FindFirstChild("Categories"))
+    for _,entry in ipairs(swatches) do entry.ring.Transparency=hex(entry.color)==value and 0 or 1 end
+    for _,entry in ipairs(paneButtons) do entry.ring.Color=hex(entry.color)==hex(tint) and accent or rgb(51,51,55) end
+    shadows(canvas.Shadow1.Visible)
+end
+
+local function updatePanels()
+    local value=hex(tint)
+    for _,surface in ipairs(surfaces) do surface.BackgroundColor3=tint end
+    for _,surface in ipairs(area:GetChildren()) do
+        local gradient=surface:FindFirstChild("Surface")
+        if gradient then gradient.Color=ColorSequence.new(tint) end
+    end
+    for _,entry in ipairs(paneButtons) do entry.ring.Color=hex(entry.color)==value and accent or rgb(51,51,55) end
+end
+
+local function updateLogo()
+    logo.Size=UDim2.fromOffset(178,LOGO_HEIGHT)
+    logoValue.Text=tostring(LOGO_HEIGHT)
+end
+
+local function updateZoom()
+    zoomValue.Text=tostring(math.floor(zoom*100+.5)).."%"
+    resizeUI()
+end
+
+for i,c in ipairs({accent,rgb(95,158,255),rgb(91,209,200),rgb(144,206,129),rgb(245,185,98),rgb(246,122,121),rgb(243,140,195),rgb(178,147,255),rgb(215,215,220)}) do
+    local b=key(appearance,"",21+(i-1)*46,99,34,25,function() accent=c updateAccent() end)
+    b.BackgroundColor3=c
+    local ring=stroke(b,white,i==1 and 0 or 1,2)
+    table.insert(swatches,{ring=ring,color=c})
+end
+
+custom.FocusLost:Connect(function()
+    local c=parse(custom.Text)
+    if not c then status.Text="Invalid hex color" return end
+    accent=c
+    updateAccent()
+end)
+
+for i,preset in ipairs({{"Black",9,9,10},{"Graphite",20,20,20},{"Slate",24,29,38},{"Plum",33,24,34}}) do
+    local c=rgb(preset[2],preset[3],preset[4])
+    local b=key(appearance,preset[1],19+(i-1)*104,220,95,35,function() tint=c updatePanels() end)
+    b.BackgroundColor3=c
+    table.insert(paneButtons,{color=c,ring=stroke(b,i==1 and accent or rgb(51,51,55),0)})
+end
+updatePanels()
+
+for i,name in ipairs({"Logo size","UI scale","Drag speed","Shadow"}) do
+    label(windowSettings,name,19,51+(i-1)*57,160,15)
+    if i<4 then rule(windowSettings,19,94+(i-1)*57,405) end
+end
+
+for _,d in ipairs({-1,1}) do
+    local x=d<0 and 279 or 388
+    local mark=d<0 and "−" or "+"
+    key(windowSettings,mark,x,50,34,32,function() LOGO_HEIGHT=math.clamp(LOGO_HEIGHT+d*4,44,100) updateLogo() end)
+    key(windowSettings,mark,x,107,34,32,function() zoom=math.clamp(zoom+d*.05,.8,1.25) updateZoom() end)
+end
+
+for i,pair in ipairs({{"Slow",18},{"Normal",32},{"Fast",64}}) do
+    dragButtons[pair[2]]=key(windowSettings,pair[1],198+(i-1)*76,164,72,32,function() speed(pair[2]) end)
+end
+speed(32)
+shadow=key(windowSettings,"",384,226,38,20,function() shadows(not canvas.Shadow1.Visible) end)
+shadow.Name="ShadowToggle"
+shadow.Corner.CornerRadius=UDim.new(0,10)
+toggleDot=frame(shadow,"Knob",21,3,14,14,base,0)
+corner(toggleDot,7)
+shadows(true)
+
+label(controls,"Toggle menu",19,54,220,15)
+text(controls,"Hotkey","Right Shift",317,52,107,34,14,muted)
+rule(controls,19,102,405)
+label(controls,"UI position",19,124,200,15)
+key(controls,"Center",317,122,107,34,function() cancelDrag() place(Vector2.new(0,0)) target=current end)
+rule(controls,19,179,405)
+label(controls,"Appearance",19,206,200,15)
+key(controls,"Reset",317,204,107,34,function()
+    accent=rgb(133,150,166)
+    tint=rgb(9,9,10)
+    zoom=1
+    LOGO_HEIGHT=84
+    speed(32)
+    shadows(true)
+    updateAccent()
+    updatePanels()
+    updateLogo()
+    updateZoom()
+end)
+custom.Text=hex(accent)
+
+key(controls,"Legacy UI",19,240,130,28,function()
+    local setmode = type(getgenv)=="function" and getgenv().SpecterSetUIMode
+    if setmode then pcall(setmode, "legacy") end
+end)
+
+local function mountInterior()
+        local knife_types = {
+            { name = "Karambit", id = "rbxassetid://82907878723922" },
+            { name = "M9 Bayonet", id = "rbxassetid://114729507457381" },
+            { name = "Flip Knife", id = "rbxassetid://114406663788910" },
+            { name = "Stiletto Knife", id = "rbxassetid://71577885407500" },
+            { name = "Butterfly Knife", id = "rbxassetid://84468069917481" },
+            { name = "Skeleton Knife", id = "rbxassetid://96909576027112" },
+            { name = "Gut Knife", id = "rbxassetid://83563180039816" },
+        }
+        local skin_list = {
+            { id = "rbxassetid://96868141739315", type = "knives" },
+            { id = "rbxassetid://115310643323427", type = "gloves" },
+            { id = "rbxassetid://122613466279170", type = "ak47" },
+            { id = "rbxassetid://112569776588537", type = "m4a1s" },
+            { id = "rbxassetid://106381346822905", type = "awp" },
+            { id = "rbxassetid://102210032007604", type = "famas" },
+            { id = "rbxassetid://138912757184897", type = "ssg08" },
+            { id = "rbxassetid://88699722017830", type = "m4a4" },
+            { id = "rbxassetid://103853751877652", type = "dualbarettas" },
+            { id = "rbxassetid://131473149747361", type = "galilar" },
+            { id = "rbxassetid://101594475858456", type = "r8revolver" },
+            { id = "rbxassetid://139948369384565", type = "deserteagle" },
+            { id = "rbxassetid://108831167850928", type = "usps" },
+            { id = "rbxassetid://103206109634679", type = "glock18" },
+            { id = "rbxassetid://90575765410470", type = "aug" },
+            { id = "rbxassetid://81698670085410", type = "fiveseven" },
+            { id = "rbxassetid://78958784545063", type = "mac10" },
+            { id = "rbxassetid://100038814759724", type = "mag7" },
+            { id = "rbxassetid://80128845111227", type = "mp9" },
+            { id = "rbxassetid://90582975712230", type = "negev" },
+            { id = "rbxassetid://139999346390524", type = "nova" },
+            { id = "rbxassetid://119752198454013", type = "p250" },
+            { id = "rbxassetid://137591842393094", type = "p90" },
+            { id = "rbxassetid://121020346295718", type = "sg553" },
+            { id = "rbxassetid://131128504842218", type = "sawedoff" },
+            { id = "rbxassetid://103535879159128", type = "tec9" },
+            { id = "rbxassetid://80234588113521", type = "xm1014" },
+            { id = "rbxassetid://132815946459334", type = "zeus" },
+        }
+
+local sections = {
+    ["Bullet redirection"]={
+        {"enable", "Toggle", children={
+            {"hitpart scale", "Slider"},
+        }},
+        {"hitchance", "Toggle", children={
+            {"hitchance", "Slider"},
+        }},
+        {"draw line", "Toggle", children={
+            {"line color", "Colorpicker"},
+            {"line color end", "Colorpicker"},
+            {"line position", "Dropdown"},
+            {"thickness", "Slider"},
+        }},
+        {"recolor esp", "Toggle", children={
+            {"target color", "Colorpicker"},
+            {"parts", "Dropdown"},
+        }},
+        {"highlight hitpart", "Toggle", children={
+            {"highlight color", "Colorpicker"},
+        }},
+    },
+    ["Ragebot"]={
+        {"enable", "Toggle", children={
+            {"hitpart", "Dropdown"},
+            {"multipoint", "Slider"},
+            {"hitpart priority", "Dropdown"},
+            {"target selection", "Dropdown"},
+        }},
+        {"autowall", "Toggle", children={
+            {"wall mode", "Dropdown"},
+        }},
+        {"extend angles", "Toggle", children={
+            {"forward ticks", "Slider"},
+        }},
+        {"use camera origin", "Toggle"},
+        {"origin scan", "Toggle", children={
+            {"origin radius", "Slider"},
+            {"origin scans", "Slider"},
+            {"scan methods", "Dropdown"},
+            {"scanning modes", "Dropdown"},
+        }},
+        {"visualize origin scan", "Toggle", children={
+            {"origin scan color", "Colorpicker"},
+            {"remain last pos", "Toggle"},
+            {"lerp camera", "Toggle"},
+        }},
+        {"origin range visualizer", "Toggle", children={
+            {"valid color", "Colorpicker"},
+            {"too far color", "Colorpicker"},
+        }},
+        {"body if lethal", "Toggle"},
+        {"prioritize", "Toggle", children={
+            {"fallback", "Toggle"},
+            {"player", "Dropdown"},
+        }},
+        {"min damage", "Toggle", children={
+            {"min damage", "Keybind"},
+            {"min damage", "Slider"},
+        }},
+        {"shoot culled", "Toggle", children={
+            {"shoot culled", "Keybind"},
+        }},
+    },
+    ["Misc"]={
+        {"teamcheck", "Toggle"},
+        {"revolver alt fire", "Toggle"},
+        {"knife bot", "Toggle", children={
+            {"visualizer color", "Colorpicker"},
+            {"rapid speed", "Slider"},
+            {"swing", "Dropdown"},
+            {"always backstab", "Toggle"},
+            {"range visualizer", "Toggle"},
+        }},
+        {"reload", "Toggle", children={
+            {"reload amount", "Slider"},
+        }},
+        {"rapid fire", "Toggle", children={
+            {"mode", "Dropdown"},
+            {"custom ticks", "Slider"},
+        }},
+        {"simulate", "Toggle", children={
+            {"simulations", "Dropdown"},
+        }},
+        {"highlight hitpart", "Toggle", children={
+            {"highlight color", "Colorpicker"},
+        }},
+        {"ignore bots", "Toggle"},
+        {"rotate viewmodel", "Toggle", children={
+            {"return delay", "Slider"},
+            {"mode", "Dropdown"},
+        }},
+        {"fakelag", "Toggle", children={
+            {"mode", "Dropdown"},
+            {"fps", "Slider"},
+        }},
+    },
+    ["Anti aim"]={
+        {"enable", "Toggle"},
+        {"mouse override", "Toggle", children={
+            {"mouse override", "Keybind"},
+            {"color", "Colorpicker"},
+            {"size", "Slider"},
+            {"sensitivity", "Slider"},
+            {"on local player", "Dropdown"},
+        }},
+        {"pitch", "Dropdown"},
+        {"pitch value", "Slider"},
+        {"random speed", "Slider"},
+        {"random range", "Slider"},
+        {"yaw", "Dropdown"},
+        {"yaw value", "Slider"},
+        {"spin speed", "Slider"},
+        {"backwards offset", "Slider"},
+        {"yaw jitter", "Dropdown"},
+        {"jitter amount", "Slider"},
+        {"jitter speed", "Slider"},
+        {"in air", "Dropdown"},
+        {"walk state", "Dropdown"},
+    },
+    ["Aim assist"]={
+        {"enable", "Toggle", children={
+            {"aim assist", "Keybind"},
+            {"disable on knife", "Toggle"},
+            {"hitpart scale", "Slider"},
+            {"humanize", "Slider"},
+        }},
+        {"smooth pitch", "Slider"},
+        {"smooth yaw", "Slider"},
+    },
+    ["Trigger bot"]={
+        {"triggerbot", "Toggle", children={
+            {"trigger bot", "Keybind"},
+            {"reaction delay", "Slider"},
+            {"between shots delay", "Slider"},
+            {"hitpart scale", "Slider"},
+        }},
+        {"recoil control", "Toggle", children={
+            {"vertical", "Slider"},
+            {"horizontal", "Slider"},
+        }},
+    },
+    ["Global"]={
+        {"hitpart", "Dropdown"},
+        {"use fov", "Toggle", children={
+            {"fov color", "Colorpicker"},
+            {"draw fov", "Toggle"},
+            {"draw outline", "Toggle"},
+            {"fov radius", "Slider"},
+        }},
+        {"wallcheck", "Toggle"},
+        {"teamcheck", "Toggle"},
+        {"flash check", "Toggle"},
+        {"smoke check", "Toggle"},
+    },
+    ["Whitelist"]={
+        {"whitelist", "Button"},
+    },
+    ["Advanced info"]={
+        {"type", "Label"},
+        {"active this session", "Label"},
+        {"health", "Label"},
+        {"originscanning", "Label"},
+        {"held", "Label"},
+        {"money", "Label"},
+        {"copy profile link", "Button"},
+        {"copy cybervu.net infos", "Button"},
+    },
+    ["ESP"]={
+        {"enable", "Toggle", slot=1, children={
+            {"refresh rate", "Slider", slot=2},
+            {"max distance", "Slider", slot=3},
+            {"font case", "Dropdown", slot=4},
+        }},
+        {"name", "Toggle", slot=5, children={
+            {"use display name", "Toggle", slot=6},
+            {"player icons", "Toggle", slot=7},
+            {"text color", "Colorpicker", slot=8},
+            {"font", "Dropdown", slot=9},
+        }},
+        {"box", "Toggle", slot=10, children={
+            {"color", "Colorpicker", slot=11},
+            {"color 2", "Colorpicker", slot=12},
+            {"gradient rotation", "Slider", slot=13},
+        }},
+        {"box fill", "Toggle", slot=14, children={
+            {"color", "Colorpicker", slot=15},
+            {"gradient rotation", "Slider", slot=16},
+        }},
+        {"chams", "Toggle", slot=17, children={
+            {"chams color", "Colorpicker", slot=18},
+        }},
+        {"healthbar", "Toggle", slot=19, children={
+            {"color 1", "Colorpicker", slot=20},
+            {"color 2", "Colorpicker", slot=21},
+            {"color 3", "Colorpicker", slot=22},
+        }},
+        {"healthbar text", "Toggle", slot=23, children={
+            {"text color", "Colorpicker", slot=24},
+            {"font", "Dropdown", slot=25},
+            {"ending", "TextBox", slot=26},
+            {"follow bar", "Toggle", slot=27},
+        }},
+        {"ammo bar", "Toggle", slot=28, children={
+            {"color 1", "Colorpicker", slot=29},
+            {"color 2", "Colorpicker", slot=30},
+            {"color 3", "Colorpicker", slot=31},
+        }},
+        {"flags", "Toggle", slot=32, children={
+            {"font", "Dropdown", slot=33},
+            {"flag types", "Dropdown", slot=34},
+            {"money color", "Colorpicker"},
+            {"kevlar color", "Colorpicker"},
+            {"c4 color", "Colorpicker"},
+            {"kit color", "Colorpicker"},
+            {"scoped color", "Colorpicker"},
+            {"duck color", "Colorpicker"},
+            {"immune color", "Colorpicker"},
+            {"bot color", "Colorpicker"},
+            {"staring color", "Colorpicker"},
+            {"reloading color", "Colorpicker"},
+            {"flashed color", "Colorpicker"},
+        }},
+        {"weapon", "Toggle", slot=35, children={
+            {"weapon color", "Colorpicker", slot=36},
+            {"font", "Dropdown", slot=37},
+            {"starting", "TextBox", slot=38},
+            {"ending", "TextBox", slot=39},
+            {"ammo text", "Toggle", slot=40},
+        }},
+        {"weapon icons", "Toggle", slot=41, children={
+            {"icon color", "Colorpicker", slot=42},
+            {"size", "Slider", slot=43},
+            {"position", "Dropdown", slot=44},
+        }},
+        {"distance", "Toggle", slot=45, children={
+            {"text color", "Colorpicker", slot=46},
+            {"font", "Dropdown", slot=47},
+            {"starting", "TextBox", slot=48},
+            {"ending", "TextBox", slot=49},
+        }},
+        {"culled time", "Toggle", slot=50, children={
+            {"pulse animation", "Toggle", slot=51},
+            {"avoid culled transparency", "Toggle", slot=52},
+            {"culled transparency", "Slider", slot=53},
+            {"font", "Dropdown", slot=54},
+        }},
+        {"skeleton", "Toggle", slot=55, children={
+            {"skeleton color", "Colorpicker", slot=56},
+            {"outline", "Toggle", slot=57},
+        }},
+        {"oof arrows", "Toggle", slot=58, children={
+            {"arrow color", "Colorpicker", slot=59},
+            {"arrow size", "Slider", slot=60},
+            {"arrow distance", "Slider", slot=61},
+            {"arrow outline", "Toggle", slot=62},
+        }},
+        {"team check", "Toggle", slot=63},
+        {"simulate sounds", "Toggle", slot=64, children={
+            {"simulate box", "Toggle", slot=65, children={
+                {"box color", "Colorpicker", slot=66},
+            }},
+            {"carry current esp", "Toggle", slot=67},
+            {"lifespan", "Slider", slot=68},
+        }},
+    },
+    ["World"]={
+        {"indoor ambience", "Toggle", children={
+            {"ambience", "Colorpicker"},
+        }},
+        {"outdoor ambience", "Toggle", children={
+            {"outdoor", "Colorpicker"},
+        }},
+        {"haze", "Toggle", children={
+            {"haze color", "Colorpicker"},
+            {"strength", "Slider"},
+        }},
+        {"glare", "Toggle", children={
+            {"glare color", "Colorpicker"},
+            {"strength", "Slider"},
+        }},
+        {"exposure", "Toggle", children={
+            {"exposure", "Slider"},
+        }},
+        {"brightness", "Toggle", children={
+            {"brightness", "Slider"},
+        }},
+        {"clock time", "Toggle", children={
+            {"time", "Slider"},
+        }},
+        {"bloom", "Toggle", children={
+            {"bloom threshold", "Slider"},
+            {"bloom size", "Slider"},
+            {"bloom intensity", "Slider"},
+        }},
+        {"sun rays", "Toggle", children={
+            {"intensity", "Slider"},
+        }},
+        {"depth of field", "Toggle", children={
+            {"far intensity", "Slider"},
+            {"focus distance", "Slider"},
+            {"near intensity", "Slider"},
+        }},
+        {"world particles", "Toggle", children={
+            {"particle color", "Colorpicker"},
+            {"particle rate", "Slider"},
+            {"particle speed", "Slider"},
+            {"particle size", "Slider"},
+        }},
+        {"skybox changer", "Dropdown"},
+        {"disable", "Dropdown"},
+    },
+    ["Camera"]={
+        {"custom viewmodel", "Toggle", children={
+            {"x", "Slider"},
+            {"y", "Slider"},
+            {"z", "Slider"},
+            {"roll", "Slider"},
+        }},
+        {"aspect ratio", "Toggle", children={
+            {"resolution y", "Slider"},
+            {"resolution x", "Slider"},
+        }},
+        {"camera fov", "Toggle", children={
+            {"fov", "Slider"},
+            {"respect scoping", "Toggle"},
+        }},
+        {"third person", "Toggle", children={
+            {"third person", "Keybind"},
+            {"third person distance", "Slider"},
+            {"third person height", "Slider"},
+            {"collide", "Toggle"},
+            {"disable on shot", "Toggle"},
+        }},
+        {"remove scope acceleration", "Toggle"},
+    },
+    ["Movement"]={
+        {"bunnyhop", "Toggle"},
+        {"autostrafe", "Toggle"},
+        {"fast ladder", "Toggle", children={
+            {"mode", "Dropdown"},
+        }},
+    },
+    ["Exploits"]={
+        {"no spread", "Toggle"},
+        {"no recoil", "Toggle", children={
+            {"recoil reduction", "Slider"},
+        }},
+        {"instant revolver", "Toggle"},
+        {"instant reload", "Toggle"},
+        {"auto reload", "Toggle", children={
+            {"reload threshold", "Slider"},
+        }},
+        {"always auto", "Toggle"},
+    },
+    ["On hit"]={
+        {"hit sound", "Toggle", children={
+            {"volume", "Slider"},
+            {"sounds", "Dropdown"},
+            {"custom sound", "TextBox"},
+        }},
+        {"hit overlay", "Toggle", children={
+            {"hitoverlay", "Colorpicker"},
+        }},
+        {"hit info", "Toggle", children={
+            {"position", "Dropdown"},
+            {"duration", "Slider"},
+            {"player icon", "Toggle"},
+            {"font", "Dropdown"},
+            {"hitinfo data color", "Colorpicker"},
+        }},
+        {"hit marker", "Toggle", children={
+            {"mode", "Dropdown"},
+            {"duration", "Slider"},
+            {"hitmarker color", "Colorpicker"},
+        }},
+        {"hit skeleton", "Toggle", children={
+            {"hitskeleton color", "Colorpicker"},
+            {"duration", "Slider"},
+        }},
+        {"hit chams", "Toggle", children={
+            {"hitchams color", "Colorpicker"},
+            {"duration", "Slider"},
+        }},
+    },
+    ["World items"]={
+        {"grenades", "Toggle", children={
+            {"name font", "Dropdown"},
+            {"types", "Dropdown"},
+            {"show lines", "Toggle", children={
+                {"line color", "Colorpicker"},
+            }},
+            {"name color", "Colorpicker"},
+            {"distance color", "Colorpicker"},
+        }},
+        {"spectator list", "Toggle", children={
+            {"transparency", "Slider"},
+            {"font", "Dropdown"},
+        }},
+        {"visualize bomb", "Toggle", children={
+            {"font", "Dropdown"},
+            {"color", "Colorpicker"},
+        }},
+        {"dropped", "Toggle", children={
+            {"color", "Colorpicker"},
+            {"font", "Dropdown"},
+            {"icon", "Toggle", children={
+                {"icon color", "Colorpicker"},
+            }},
+            {"ammo bar", "Toggle", children={
+                {"ammo color 1", "Colorpicker"},
+                {"ammo color 2", "Colorpicker"},
+                {"ammo color 3", "Colorpicker"},
+            }},
+            {"items", "Dropdown"},
+            {"distance", "Slider"},
+        }},
+    },
+    ["Auto buy"]={
+        {"enabled", "Toggle"},
+    },
+    ["Gameplay"]={
+        {"legacy ingame sounds", "Toggle", children={
+            {"sounds", "Dropdown"},
+        }},
+        {"auto join team", "Toggle", children={
+            {"team", "Dropdown"},
+        }},
+        {"mute ingame music", "Toggle"},
+    },
+    ["Effects"]={
+        {"modify flashbang", "Toggle", children={
+            {"flash color", "Colorpicker"},
+        }},
+        {"modify smoke", "Toggle", children={
+            {"smoke color", "Colorpicker"},
+            {"timer", "Toggle", children={
+                {"smoke timer text", "Colorpicker"},
+                {"smoke timer bar", "Colorpicker"},
+            }},
+            {"font", "Dropdown"},
+        }},
+        {"modify fire", "Toggle", children={
+            {"fire color", "Colorpicker"},
+            {"timer", "Toggle", children={
+                {"fire timer text", "Colorpicker"},
+                {"fire timer bar", "Colorpicker"},
+            }},
+            {"font", "Dropdown"},
+        }},
+        {"charizard", "Toggle"},
+        {"global info", "Toggle", children={
+            {"globalinfo color", "Colorpicker"},
+            {"font", "Dropdown"},
+            {"events", "Dropdown"},
+            {"damage color", "Colorpicker"},
+            {"originscan color", "Colorpicker"},
+        }},
+        {"modify scope overlay", "Toggle", children={
+            {"remove overlay", "Toggle"},
+            {"custom scope overlay", "Toggle", children={
+                {"color", "Colorpicker"},
+            }},
+            {"spread", "Slider"},
+            {"size", "Slider"},
+        }},
+        {"show gun while scoped", "Toggle", children={
+            {"position", "Dropdown"},
+            {"easing", "Dropdown"},
+            {"tween time", "Slider"},
+        }},
+        {"force crosshair", "Toggle"},
+        {"cleanup screen", "Toggle", children={
+            {"elements", "Dropdown"},
+        }},
+        {"custom crosshair", "Toggle", children={
+            {"crosshair color", "Colorpicker"},
+            {"follow recoil", "Toggle"},
+            {"center dot", "Toggle"},
+            {"length", "Slider"},
+            {"thickness", "Slider"},
+            {"gap", "Slider"},
+        }},
+        {"hurt screen color", "Toggle", children={
+            {"hurt color", "Colorpicker"},
+        }},
+        {"animation changer", "Toggle", children={
+            {"animation changer", "Keybind"},
+            {"animation", "Dropdown"},
+            {"fps", "Slider"},
+        }},
+    },
+    ["Bullets"]={
+        {"local bullet tracers", "Toggle", children={
+            {"bullet color", "Colorpicker"},
+            {"bullet end color", "Colorpicker"},
+            {"style", "Dropdown"},
+            {"duration", "Slider"},
+        }},
+        {"friendly bullet tracers", "Toggle", children={
+            {"bullet color", "Colorpicker"},
+            {"bullet end color", "Colorpicker"},
+            {"style", "Dropdown"},
+            {"duration", "Slider"},
+            {"max distance", "Slider"},
+        }},
+        {"enemy bullet tracers", "Toggle", children={
+            {"bullet color", "Colorpicker"},
+            {"bullet end color", "Colorpicker"},
+            {"style", "Dropdown"},
+            {"duration", "Slider"},
+            {"max distance", "Slider"},
+        }},
+        {"impacts", "Toggle", children={
+            {"first impact color", "Colorpicker"},
+            {"penetration color", "Colorpicker"},
+            {"duration", "Slider"},
+        }},
+    },
+    ["Indicator"]={
+        {"watermark", "Toggle", slot=1, children={
+            {"watermark color", "Colorpicker", slot=2},
+            {"secondary color 1", "Colorpicker", slot=3},
+            {"secondary color 2", "Colorpicker", slot=4},
+            {"animation", "Dropdown", slot=5},
+            {"animation speed", "Slider", slot=6},
+            {"font", "Dropdown", slot=7},
+            {"text", "TextBox", slot=8},
+        }},
+        {"state", "Toggle", slot=9, children={
+            {"bracket color", "Colorpicker", slot=10},
+            {"text color", "Colorpicker", slot=11},
+            {"animation", "Dropdown", slot=12},
+            {"font", "Dropdown", slot=13},
+            {"bracket font", "Dropdown", slot=14},
+        }},
+        {"combat", "Toggle", slot=15, children={
+            {"state", "Dropdown", slot=16},
+            {"animation", "Dropdown", slot=17},
+            {"font", "Dropdown", slot=18},
+        }},
+        {"ammo", "Toggle", slot=19, children={
+            {"current ammo", "Colorpicker", slot=20},
+            {"remaining ammo", "Colorpicker", slot=21},
+            {"nomore ammo", "Colorpicker", slot=22},
+            {"slashes", "Colorpicker", slot=23},
+            {"reloading", "Colorpicker", slot=24},
+            {"animation", "Dropdown", slot=25},
+            {"font", "Dropdown", slot=26},
+        }},
+        {"air telemetry", "Toggle", slot=27, children={
+            {"color", "Colorpicker", slot=28},
+            {"animation", "Dropdown", slot=29},
+            {"smooth numbers", "Toggle", slot=30},
+            {"font", "Dropdown", slot=31},
+        }},
+        {"offset", "Slider", slot=32},
+    },
+    ["Appearance"]={
+        {"gun appearance", "Toggle", children={
+            {"appearance color", "Colorpicker"},
+            {"material", "Dropdown"},
+        }},
+        {"arm appearance", "Toggle", children={
+            {"appearance color", "Colorpicker"},
+            {"material", "Dropdown"},
+        }},
+        {"sleeve appearance", "Toggle", children={
+            {"appearance color", "Colorpicker"},
+            {"material", "Dropdown"},
+        }},
+        {"character appearance", "Toggle", children={
+            {"appearance color", "Colorpicker"},
+            {"material", "Dropdown"},
+        }},
+        {"persistent inspect", "Toggle", children={
+            {"mode", "Dropdown"},
+        }},
+        {"no sway", "Toggle"},
+    },
+    ["Configuration"]={
+        {"configs", "Dropdown"},
+        {"auto load", "Toggle"},
+        {"refresh", "Button"},
+        {"load config", "Button"},
+        {"config name", "TextBox"},
+        {"create", "Button"},
+        {"save config", "Button"},
+        {"delete config", "Button"},
+    },
+    ["Skin configs"]={
+        {"skin configs", "Dropdown"},
+        {"refresh", "Button"},
+        {"load skin config", "Button"},
+        {"skin config name", "TextBox"},
+        {"create", "Button"},
+        {"save skin config", "Button"},
+        {"delete skin config", "Button"},
+    },
+    ["Theme"]={
+        {"cursor", "Dropdown"},
+        {"recolor ui", "Toggle", children={
+            {"accent", "Colorpicker"},
+            {"scrollbar", "Colorpicker"},
+            {"risky", "Colorpicker"},
+            {"experimental", "Colorpicker"},
+            {"player list", "Colorpicker"},
+            {"window", "Colorpicker"},
+            {"inner panel", "Colorpicker"},
+            {"sections", "Colorpicker"},
+            {"controls", "Colorpicker"},
+            {"borders", "Colorpicker"},
+        }},
+        {"reset to default", "Button"},
+    },
+    ["In game"]={
+        {"close menu", "Button"},
+        {"toggle legacy ui", "Button"},
+        {"rejoin", "Button"},
+        {"join another server", "Button"},
+        {"clear console", "Button"},
+    },
+}
+local navigation = {
+    {
+        {"Legitbot", {"Bullet redirection","Trigger bot","Exploits"}, {"Aim assist","Global"}},
+        {"Ragebot", {"Ragebot","Misc"}, {"Anti aim"}}
+    },
+    {
+        {"Players", {"Avatar"}, {"ESP","Indicator"}},
+        {"World", {"On hit","Bullets"}, {"World","World items"}},
+        {"Effects", {"Appearance"}, {"Effects"}},
+        {"Player list", {"Players"}, {"Whitelist","Advanced info"}}
+    },
+    {
+        {"Skins", {"Catalog"}, {"Selection"}},
+        {"Knives", {"Catalog"}, {"Selection"}},
+        {"Gloves", {"Catalog"}, {"Selection"}},
+        {"Models", {"Catalog"}, {"Selection"}},
+        {"Skin configs", {"Skin configs"}, {"Configuration"}}
+    },
+    {
+        {"Camera", {"Camera"}, {"Movement"}},
+        {"Gameplay", {"Gameplay"}, {"Auto buy"}},
+        {"Profiles", {"Configuration","Skin configs"}, {"Theme","In game"}}
+    }
+}
+local selected = {1,1,1,1}
+local currentGroup = 2
+local selectedItem = {3,1,1,1}
+local detailCategory
+local catalogScroll=Vector2.new(0,0)
+local menu
+local filter = field(subnav,"Filter","Filter rows",622,8,177,32)
+filter.Position=UDim2.fromOffset(706,8)
+filter.PlaceholderText="Search skins"
+local function column(name,x)
+    local container = new("ScrollingFrame",name,area,{
+        Position=UDim2.fromOffset(x,0),Size=UDim2.fromOffset(447,552),
+        BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
+        ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarImageColor3=accent,
+        CanvasSize=UDim2.fromOffset(0,0)
+    })
+    return container
+end
+local leftColumn,rightColumn = column("Left",0),column("Right",458)
+local function surface(parent,name,y,height)
+    local card=frame(parent,name,2,y,439,height,tint,0)
+    corner(card,5)
+    local edge=stroke(card,rgb(41,41,43),.64)
+    surfaceinfo[card]={key="sections",default=tint}
+    surfaceinfo[edge]={key="borders",default=rgb(41,41,43)}
+    local headings={["Trigger bot"]="misc",["World items"]="misc",["Preview"]="preview"}
+    local heading=string.upper(headings[name] or name)
+    local header=label(card,heading,16,7,360,12,rgb(144,144,148))
+    if name=="Players" then
+        local pl=getgenv().theme and getgenv().theme.playerlist
+        if typeof(pl)=="Color3" then header.TextColor3=pl end
+    end
+    header.Font=Enum.Font.GothamMedium
+    line(card,"Divider",16,40,404,1,rgb(26,26,28))
+    return card
+end
+local function applyvisiblerecolor()
+    local cfg=getgenv().SpecterRecolorUI
+    local enabled=type(cfg)=="table" and cfg.Enabled==true
+    local colors=(type(cfg)=="table" and type(cfg.Colors)=="table") and cfg.Colors or {}
+    for _,d in ipairs(gui:GetDescendants()) do
+        local info=surfaceinfo[d]
+        if info then
+            local want=(enabled and typeof(colors[info.key])=="Color3") and colors[info.key] or info.default
+            local from=d:IsA("UIStroke") and d.Color or d.BackgroundColor3
+            if from==info.default or from==info.applied then
+                if d:IsA("UIStroke") then d.Color=want else d.BackgroundColor3=want end
+                info.applied=want
+            end
+        end
+    end
+    if window and windowgradient then
+        local want=(enabled and typeof(colors.window)=="Color3") and colors.window or nil
+        if want then
+            if window.BackgroundColor3~=want then window.BackgroundColor3=want end
+            windowgradient.Color=ColorSequence.new(want)
+        else
+            if window.BackgroundColor3~=rgb(255,255,255) then window.BackgroundColor3=rgb(255,255,255) end
+            if windowgradientoriginal then windowgradient.Color=windowgradientoriginal end
+        end
+    end
+end
+getgenv().SpecterRecolorVisible=applyvisiblerecolor
+local instancenew,color3fromrgb=Instance.new,Color3.fromRGB
+        local glove_skins = {
+            { id = "rbxassetid://124866087889693", name = "Snow Leopard", type = "Driver Gloves" },
+            { id = "rbxassetid://114088813830068", name = "Blackout", type = "Sports Gloves" },
+            { id = "rbxassetid://86209384833013", name = "Freshmint", type = "Sports Gloves" },
+            { id = "rbxassetid://112680995725951", name = "Bumblebee", type = "Sports Gloves" },
+            { id = "rbxassetid://113809907046108", name = "Racer", type = "Sports Gloves" },
+            { id = "rbxassetid://123448009418064", name = "Fade", type = "Operator Gloves" },
+            { id = "rbxassetid://92411404814491", name = "Labyrinth", type = "Sports Gloves" },
+            { id = "rbxassetid://131013387547439", name = "Bandage", type = "Hand Wraps" },
+            { id = "rbxassetid://84460121237207", name = "Malibu", type = "Sports Gloves" },
+            { id = "rbxassetid://113241850928617", name = "Emerald Widow", type = "Operator Gloves" },
+            { id = "rbxassetid://77494194625324", name = "The Ambassador", type = "Sports Gloves" },
+            { id = "rbxassetid://92271195792490", name = "Tidal", type = "Sports Gloves" },
+            { id = "rbxassetid://140102369055407", name = "Hellwire", type = "Operator Gloves" },
+            { id = "rbxassetid://114841890691458", name = "Imperial", type = "Sports Gloves" },
+        }
+        local ak47_skins = {
+            { id = "rbxassetid://93758402379471", wear = "Factory New", name = "Midas" },
+            { id = "rbxassetid://129248865691768", wear = "Factory New", name = "Sakura" },
+            { id = "rbxassetid://100333275604292", wear = "Factory New", name = "Red Baron" },
+            { id = "rbxassetid://106261473595060", wear = "Factory New", name = "Luminex" },
+            { id = "rbxassetid://79165418130003", wear = "Factory New", name = "Aniki" },
+            { id = "rbxassetid://77784581804635", wear = "Factory New", name = "PinPoint" },
+        }
+        local m4a1s_skins = {
+            { id = "rbxassetid://103772900251932", wear = "Factory New", name = "SuperSoaked" },
+            { id = "rbxassetid://81145336779302", wear = "Factory New", name = "Retro" },
+            { id = "rbxassetid://86193535413500", wear = "Factory New", name = "Phaseprint" },
+            { id = "rbxassetid://90728486920409", wear = "Factory New", name = "Orchids" },
+            { id = "rbxassetid://100395479622623", wear = "Factory New", name = "Blackops" },
+            { id = "rbxassetid://131879735241917", wear = "Factory New", name = "Anodized Red" },
+        }
+        local awp_skins = {
+            { id = "rbxassetid://122995192815975", wear = "Factory New", name = "Typhon" },
+            { id = "rbxassetid://85574232028372", wear = "Factory New", name = "Tekko" },
+            { id = "rbxassetid://81400648966470", wear = "Factory New", name = "Railgun" },
+            { id = "rbxassetid://83295850359191", wear = "Factory New", name = "Overdrive" },
+            { id = "rbxassetid://115690703667451", wear = "Factory New", name = "High Octane" },
+            { id = "rbxassetid://125588102903302", wear = "Factory New", name = "Bird Hunt" },
+            { id = "rbxassetid://118594988926379", wear = "Factory New", name = "Beta" },
+        }
+        local famas_skins = {
+            { id = "rbxassetid://126728063218889", wear = "Factory New", name = "Wallpaper" },
+            { id = "rbxassetid://84937518157338", wear = "Factory New", name = "Mind" },
+            { id = "rbxassetid://73556930212100", wear = "Factory New", name = "Medic" },
+            { id = "rbxassetid://93118742324373", wear = "Factory New", name = "Heirloom" },
+            { id = "rbxassetid://74811856734421", wear = "Factory New", name = "Arctic Camo" },
+        }
+        local ssg08_skins = {
+            { id = "rbxassetid://127712172099348", wear = "Factory New", name = "Racer8" },
+            { id = "rbxassetid://103293410085218", wear = "Factory New", name = "Prototype" },
+            { id = "rbxassetid://89819097332207", wear = "Factory New", name = "Onyx" },
+            { id = "rbxassetid://126450245164016", wear = "Factory New", name = "Mindspill" },
+            { id = "rbxassetid://124277812129093", wear = "Factory New", name = "Labyrinth" },
+            { id = "rbxassetid://113048341513993", wear = "Factory New", name = "Desert Strike" },
+        }
+        local m4a4_skins = {
+            { id = "rbxassetid://79976075643573", wear = "Factory New", name = "Wrapped" },
+            { id = "rbxassetid://82194333419976", wear = "Factory New", name = "The Ambassador" },
+            { id = "rbxassetid://102614504155458", wear = "Factory New", name = "Tekko" },
+            { id = "rbxassetid://93337408915421", wear = "Factory New", name = "Ignition" },
+            { id = "rbxassetid://98519782954693", wear = "Factory New", name = "BubblePop" },
+            { id = "rbxassetid://107052741635853", wear = "Factory New", name = "B-hop" },
+        }
+        local dualbarettas_skins = {
+            { id = "rbxassetid://94718859658853", wear = "Factory New", name = "Vernal" },
+            { id = "rbxassetid://120194364051679", wear = "Factory New", name = "Tension" },
+            { id = "rbxassetid://103617250154345", wear = "Factory New", name = "Overclock" },
+            { id = "rbxassetid://131507197474545", wear = "Factory New", name = "Inked" },
+            { id = "rbxassetid://71813593655301", wear = "Factory New", name = "Glided" },
+            { id = "rbxassetid://116004668899318", wear = "Factory New", name = "Choking Hazard" },
+        }
+        local galilar_skins = {
+            { id = "rbxassetid://107215991689244", wear = "Factory New", name = "Monochrome" },
+            { id = "rbxassetid://135905701387256", wear = "Factory New", name = "Limewire" },
+            { id = "rbxassetid://118380098463904", wear = "Factory New", name = "Irradiated" },
+            { id = "rbxassetid://79356697498606", wear = "Factory New", name = "Irid" },
+            { id = "rbxassetid://73716554537684", wear = "Factory New", name = "Feral" },
+        }
+        local r8revolver_skins = {
+            { id = "rbxassetid://72251293243669", wear = "Factory New", name = "Warui" },
+            { id = "rbxassetid://91172241700841", wear = "Factory New", name = "Bloody8" },
+        }
+        local deserteagle_skins = {
+            { id = "rbxassetid://75834688737733", wear = "Factory New", name = "Velocity" },
+            { id = "rbxassetid://75214384714270", wear = "Factory New", name = "Turbo" },
+            { id = "rbxassetid://82218805914551", wear = "Factory New", name = "Spectrum" },
+            { id = "rbxassetid://75758790429953", wear = "Factory New", name = "Racer8" },
+            { id = "rbxassetid://137719337097057", wear = "Factory New", name = "Permafrost" },
+            { id = "rbxassetid://127720679390903", wear = "Factory New", name = "Paranoia" },
+            { id = "rbxassetid://107871193518922", wear = "Factory New", name = "Mercy" },
+            { id = "rbxassetid://118839210332863", wear = "Factory New", name = "High Octane" },
+            { id = "rbxassetid://83763717166776", wear = "Factory New", name = "Circuit" },
+        }
+        local usps_skins = {
+            { id = "rbxassetid://79262521332403", wear = "Factory New", name = "Tekko" },
+            { id = "rbxassetid://98779764931541", wear = "Factory New", name = "SuperSoaked" },
+            { id = "rbxassetid://73891797489514", wear = "Factory New", name = "SpecOps" },
+            { id = "rbxassetid://89109055678729", wear = "Factory New", name = "Heated" },
+            { id = "rbxassetid://124476320820787", wear = "Factory New", name = "Ajax" },
+        }
+        local glock18_skins = {
+            { id = "rbxassetid://135793626617144", wear = "Factory New", name = "PinPoint" },
+            { id = "rbxassetid://109022773367798", wear = "Factory New", name = "Midas" },
+            { id = "rbxassetid://96483145772571", wear = "Factory New", name = "Fuji" },
+            { id = "rbxassetid://133289113149929", wear = "Factory New", name = "Fade" },
+            { id = "rbxassetid://125080807345616", wear = "Factory New", name = "Broken Tv" },
+            { id = "rbxassetid://110209670886154", wear = "Factory New", name = "Aurora" },
+        }
+        local gun_names = {
+            ak47 = "AK-47", m4a1s = "M4A1-S", awp = "AWP", famas = "FAMAS", ssg08 = "SSG 08", m4a4 = "M4A4",
+            dualbarettas = "Dual Berettas", galilar = "Galil AR", r8revolver = "R8 Revolver", deserteagle = "Desert Eagle",
+            usps = "USP-S", glock18 = "Glock-18", aug = "AUG", fiveseven = "Five-SeveN", mac10 = "MAC-10", mag7 = "MAG-7",
+            mp9 = "MP9", negev = "Negev", nova = "Nova", p250 = "P250", p90 = "P90", sg553 = "SG 553", sawedoff = "Sawed-Off",
+            tec9 = "Tec-9", xm1014 = "XM1014", zeus = "Zeus x27",
+        }
+        local local_gun_skins = {
+            ak47 = ak47_skins, m4a1s = m4a1s_skins, awp = awp_skins, famas = famas_skins, ssg08 = ssg08_skins,
+            m4a4 = m4a4_skins, dualbarettas = dualbarettas_skins, galilar = galilar_skins, r8revolver = r8revolver_skins,
+            deserteagle = deserteagle_skins, usps = usps_skins, glock18 = glock18_skins,
+        }
+
+        local scout_models = {
+            { key = "ssg08_custom1", name = "custom scout", mesh = "rbxassetid://539720820", texture = "rbxassetid://539721114",
+              front = "-Z", meshsize = Vector3.new(1.342, 4.324, 20.673), barrel = Vector3.new(-0.1609, 0.6797, 0),
+              offset = Vector3.new(0, 0.06, 0) },
+        }
+        local awp_models = {
+            { key = "awp_custom1", name = "custom awp", mesh = "rbxassetid://464785616", texture = "rbxassetid://464785631",
+              front = "+X", lengthscale = 1.15, meshsize = Vector3.new(0.759, 0.232, 0.096), barrel = Vector3.new(0, 0.0373, 0),
+              offset = Vector3.new(0, 0.03, 0.05) },
+            { key = "sniper_17344776460", name = "white sniper", mesh = "rbxassetid://17344776460", texture = "rbxassetid://17344776494",
+              front = "+X", meshsize = Vector3.new(0.715, 0.192, 0.074), barrel = Vector3.new(0, 0.0235, -0.0015),
+              offset = Vector3.new(0, 0.07, 0) },
+            { key = "sniper_6938825994", name = "wooden sniper", mesh = "rbxassetid://6938825994", texture = "rbxassetid://6938826036",
+              front = "-Z", meshsize = Vector3.new(6.586, 17.236, 50.000), barrel = Vector3.new(0.6124, -1.9668, 0),
+              offset = Vector3.new(0, 0.035, 0.10) },
+        }
+        local gun_models = {
+            ssg08 = scout_models,
+            awp = awp_models,
+        }
+        local function gunmeshscale(def, meshsize, s)
+            local stretch = tonumber(def.lengthscale) or 1
+            if stretch == 1 or not meshsize then return Vector3.new(s, s, s) end
+            if meshsize.X >= meshsize.Y and meshsize.X >= meshsize.Z then
+                return Vector3.new(s * stretch, s, s)
+            elseif meshsize.Y >= meshsize.Z then
+                return Vector3.new(s, s * stretch, s)
+            end
+            return Vector3.new(s, s, s * stretch)
+        end
+
+        local function fitgunmesh(def, meshsize, targetlength)
+            local rot = CFrame.new()
+            local nativelong = 4
+            if meshsize then
+                nativelong = math.max(meshsize.X, meshsize.Y, meshsize.Z)
+                if meshsize.Z >= meshsize.X and meshsize.Z >= meshsize.Y then
+                    rot = CFrame.Angles(0, math.rad(90), 0)
+                elseif meshsize.Y >= meshsize.X and meshsize.Y >= meshsize.Z then
+                    rot = CFrame.Angles(0, 0, math.rad(-90))
+                end
+            end
+            if def.flip then rot = CFrame.Angles(0, math.pi, 0) * rot end
+            if def.roll and def.roll ~= 0 then rot = CFrame.Angles(math.rad(def.roll), 0, 0) * rot end
+            local s = (targetlength / math.max(nativelong, 1e-3)) * (tonumber(def.scale) or 1)
+            return gunmeshscale(def, meshsize, s), rot
+        end
+
+        local knife_skins = {
+            ["Karambit"] = {
+                { name = "Aurora", id = "rbxassetid://113750004793967" },
+                { name = "Noir", id = "rbxassetid://108497388500011" },
+                { name = "Whiteout", id = "rbxassetid://82334355963706" },
+                { name = "Tiger Stripes", id = "rbxassetid://71370484752060" },
+                { name = "Scarlet", id = "rbxassetid://117216240536029" },
+                { name = "Damascus", id = "rbxassetid://120144231261906" },
+                { name = "Midnight", id = "rbxassetid://80763136393591" },
+                { name = "Frostbite", id = "rbxassetid://123447040169667" },
+                { name = "Fade", id = "rbxassetid://132543437940378" }
+            },
+            ["M9 Bayonet"] = {
+                { name = "Midnight", id = "rbxassetid://91092197123629" },
+                { name = "Violet", id = "rbxassetid://106967914785340" },
+                { name = "Whiteout", id = "rbxassetid://72592920992661" },
+                { name = "Fade", id = "rbxassetid://78742419491563" },
+                { name = "Scarlet", id = "rbxassetid://132078898068163" },
+                { name = "Tiger Stripes", id = "rbxassetid://125312157263724" }
+            },
+            ["Flip Knife"] = {
+                { name = "Frostbite", id = "rbxassetid://78907946895719" },
+                { name = "Scarlet", id = "rbxassetid://127959156445369" },
+                { name = "Aurora", id = "rbxassetid://107603334400510" },
+                { name = "Whiteout", id = "rbxassetid://130164507735326" },
+                { name = "Fade", id = "rbxassetid://131986775283604" },
+                { name = "Tiger Stripes", id = "rbxassetid://92519663294336" },
+                { name = "Violet", id = "rbxassetid://79527892237078" },
+                { name = "Safari", id = "rbxassetid://103612553827666" },
+                { name = "Midnight", id = "rbxassetid://136473561078704" },
+                { name = "Noir", id = "rbxassetid://106311577861315" }
+            },
+            ["Stiletto Knife"] = {
+                { name = "Scarlet", id = "rbxassetid://110060359373367" },
+                { name = "Whiteout", id = "rbxassetid://127072648843065" },
+                { name = "Fade", id = "rbxassetid://91048445367762" },
+                { name = "Tiger Stripes", id = "rbxassetid://116552571639671" },
+                { name = "Midnight", id = "rbxassetid://77394651362724" }
+            },
+            ["Butterfly Knife"] = {
+                { name = "Whiteout", id = "rbxassetid://110113000224373" },
+                { name = "Safari", id = "rbxassetid://123190091670437" },
+                { name = "Scarlet", id = "rbxassetid://87017491344468" },
+                { name = "Violet", id = "rbxassetid://79300005192646" },
+                { name = "Fade", id = "rbxassetid://111287462193987" },
+                { name = "Midnight", id = "rbxassetid://88865925934283" },
+                { name = "Tiger Stripes", id = "rbxassetid://96659966051216" }
+            },
+            ["Skeleton Knife"] = {
+                { name = "Violet", id = "rbxassetid://127909377446043" },
+                { name = "Midnight", id = "rbxassetid://133923596334039" },
+                { name = "Fade", id = "rbxassetid://118359721200326" },
+                { name = "Scarlet", id = "rbxassetid://103251681352012" },
+                { name = "Whiteout", id = "rbxassetid://124594244224619" }
+            },
+            ["Gut Knife"] = {
+                { name = "Midnight", id = "rbxassetid://128047568390717" },
+                { name = "Aurora", id = "rbxassetid://118691372743231" },
+                { name = "Scarlet", id = "rbxassetid://95174624177505" },
+                { name = "Frostbite", id = "rbxassetid://94735794140831" },
+                { name = "Noir", id = "rbxassetid://116282773180540" },
+                { name = "Fade", id = "rbxassetid://100099630858434" },
+                { name = "Tiger Stripes", id = "rbxassetid://90574007773663" },
+                { name = "Whiteout", id = "rbxassetid://103026988088014" }
+            }
+        }
+        local function buildmodelviewport(cell, def)
+            local vp = instancenew("ViewportFrame")
+            vp.Name = "ModelViewport"
+            vp.BackgroundTransparency = 1
+            vp.BorderSizePixel = 0
+            vp.Size = UDim2.new(1, 0, 1, 0)
+            vp.ZIndex = 4
+            vp.Ambient = color3fromrgb(190, 190, 190)
+            vp.LightColor = color3fromrgb(255, 255, 255)
+            vp.LightDirection = Vector3.new(-1, -1, -1)
+            vp.Parent = cell
+            local part = instancenew("Part")
+            part.Anchored = true
+            part.CanCollide = false
+            part.Size = Vector3.new(1, 1, 1)
+            part.Color = color3fromrgb(255, 255, 255)
+            local mesh = instancenew("SpecialMesh")
+            mesh.MeshType = Enum.MeshType.FileMesh
+            mesh.MeshId = def.mesh
+            mesh.TextureId = def.texture or ""
+            mesh.Parent = part
+            part.Parent = vp
+            local cam = instancenew("Camera")
+            cam.FieldOfView = 30
+            cam.Parent = vp
+            vp.CurrentCamera = cam
+
+            mesh.Scale,part.CFrame=fitgunmesh(def,def.meshsize,4)
+            return cam,part,part.CFrame
+        end
+local function ease(object,properties)
+    local tween=game:GetService("TweenService"):Create(object,TweenInfo.new(.18,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),properties)
+    tween:Play()
+end
+local function revealTile(card,index,animate)
+    local destination=card.Position
+    local artwork=card:FindFirstChild("Icon") or card.Thumb.ModelViewport
+    local function hover(raised)
+        local offset=raised and -4 or 0
+        local position=card:FindFirstChild("Icon") and UDim2.fromOffset(8,6+offset) or UDim2.fromOffset(0,offset)
+        ease(artwork,{Position=position})
+        ease(card,{BackgroundColor3=raised and rgb(32,33,36) or tint})
+    end
+    card.MouseEnter:Connect(function() hover(true) end)
+    card.MouseLeave:Connect(function() hover(false) end)
+    if not animate or index>=15 then return end
+    card.Position=UDim2.fromOffset(3+147*(index%3),14+132*math.floor(index/3))
+    card.BackgroundTransparency=1
+    card.Caption.TextTransparency=1
+    card.Outline.Transparency=1
+    artwork.ImageTransparency=1
+    task.delay(math.floor(index/3)*.047+(index%3)*.024,function()
+        if not card.Parent then return end
+        ease(card,{Position=destination,BackgroundTransparency=0})
+        ease(card.Outline,{Transparency=0})
+        ease(artwork,{ImageTransparency=0})
+        ease(card.Caption,{TextTransparency=0})
+    end)
+end
+local models={scout_models[1],awp_models[1],awp_models[2],awp_models[3]}
+local inventory={skin_list,knife_types,glove_skins,models}
+local function titleFor(item)
+    return item.name or gun_names[item.type] or item.type:upper()
+end
+local skinCatalogStorage=game:GetService("ReplicatedStorage")
+local skinCatalogRaw
+local skinCatalogDecoded
+local function getavaiableskins()
+    local raw=skinCatalogStorage:GetAttribute("AvaiableSkins") or skinCatalogStorage:GetAttribute("AvailableSkins")
+    if raw==skinCatalogRaw then return skinCatalogDecoded end
+    skinCatalogRaw=raw
+    skinCatalogDecoded=nil
+    if type(raw)=="string" and raw~="" then
+        local ok,decoded=pcall(function() return game:GetService("HttpService"):JSONDecode(raw) end)
+        if ok and type(decoded)=="table" then skinCatalogDecoded=decoded end
+    elseif type(raw)=="table" then
+        skinCatalogDecoded=raw
+    end
+    return skinCatalogDecoded
+end
+local function skinImage(value)
+    if type(value)=="number" and value>0 and value<math.huge then return "rbxassetid://"..string.format("%.0f",value) end
+    if type(value)=="string" and value~="" then
+        if value:match("^%d+$") then return "rbxassetid://"..value end
+        return value
+    end
+end
+local function getcloudskinsforweapon(weaponName)
+    local decoded=getavaiableskins()
+    local wdata=decoded and decoded[weaponName]
+    if type(wdata)~="table" then return end
+    local out={}
+    for skinname,info in pairs(wdata) do
+        if type(skinname)=="string" and type(info)=="table" and info.isEnabled~=false and info.rarity~="Stock" then
+            local image=type(info.wearImages)=="table" and info.wearImages[1] or nil
+            local id=skinImage(type(image)=="table" and image.assetId) or skinImage(info.imageAssetId)
+            if id then
+                table.insert(out,{id=id,name=skinname,type=weaponName,wear="Factory New",rarity=info.rarity})
+            end
+        end
+    end
+    table.sort(out,function(a,b) return a.name<b.name end)
+    return out
+end
+local function variants(item)
+    local weapon=gun_names[item.type] or (not item.type and item.name)
+    local localEntries=local_gun_skins[item.type] or knife_skins[item.name] or {}
+    if not weapon or item.mesh then return localEntries end
+    local out,seen={},{}
+    local function add(entry)
+        if type(entry.name)~="string" or seen[entry.name] then return end
+        seen[entry.name]=true
+        table.insert(out,entry)
+    end
+    for _,entry in ipairs(getcloudskinsforweapon(weapon) or {}) do add(entry) end
+    for _,entry in ipairs(localEntries) do add(entry) end
+    local assets=skinCatalogStorage:FindFirstChild("Assets")
+    local root=assets and assets:FindFirstChild("Skins")
+    local folder=root and root:FindFirstChild(weapon)
+    if folder then
+        for _,entry in ipairs(folder:GetChildren()) do
+            local name=entry.Name
+            if name~="Stock" and name~="Default" and name~="Vanilla" and entry:GetAttribute("isEnabled")~=false and not seen[name] then
+                local camera=entry:FindFirstChild("Camera")
+                local wear=camera and (camera:FindFirstChild("Factory New") or camera:GetChildren()[1])
+                local id=skinImage(entry:GetAttribute("imageAssetId")) or skinImage(entry:GetAttribute("ImageAssetId"))
+                if camera or id then add({id=id or item.id,name=name,type=weapon,wear=wear and wear.Name or "Factory New"}) end
+            end
+        end
+    end
+    return out
+end
+local activeViewer
+local activeViewerCleanup
+local function stopViewer()
+    if activeViewerCleanup then activeViewerCleanup() activeViewerCleanup=nil end
+    if activeViewer then
+        for _,connection in ipairs(activeViewer) do connection:Disconnect() end
+        activeViewer=nil
+    end
+end
+local function childPath(root,...)
+    for _,name in ipairs({...}) do
+        if not root then return nil end
+        root=root:FindFirstChild(name)
+    end
+    return root
+end
+local function repairPreview(item)
+    return item and (item.type=="aug" or item.type=="sg553" or item.type=="r8revolver")
+end
+local function targetKey(value)
+    local name=tostring(value or ""):lower():gsub("_stock$",""):gsub("[^%w]","")
+    if name=="r8" then return "r8revolver" end
+    return name
+end
+local function previewPath(root,name,item)
+    if not root then return end
+    local exact=root:FindFirstChild(name)
+    if exact or not repairPreview(item) then return exact end
+    local key=targetKey(name)
+    for _,child in ipairs(root:GetChildren()) do
+        if targetKey(child.Name)==key then return child end
+    end
+end
+local function targetMaterials(assets,weapon,finish,wear,item)
+    if not finish then return end
+    return childPath(previewPath(childPath(assets,"Skins"),weapon,item),finish,"Camera",wear or "Factory New")
+end
+local function opticName(name)
+    local key=targetKey(name)
+    return key:find("scope",1,true) or key:find("optic",1,true) or key:find("sight",1,true)
+        or key:sub(1,4)=="lens"
+end
+local function markerPoint(root,names,frames)
+    if not root then return end
+    local pieces=root:GetDescendants()
+    for _,name in ipairs(names) do
+        for _,piece in ipairs(pieces) do
+            if targetKey(piece.Name)==name then
+                if piece:IsA("Attachment") then
+                    local frame=frames and frames[piece.Parent]
+                    if frame and piece.CFrame then return (frame*piece.CFrame).Position end
+                    return piece.WorldPosition
+                end
+                if piece:IsA("BasePart") then return frames and frames[piece] and frames[piece].Position or piece.Position end
+                if piece:IsA("Model") then return piece:GetPivot().Position end
+            end
+        end
+    end
+end
+local targetMarkers={
+    PreviewMuzzle={"muzzleattachment","muzzle","muzzlepart","barreltip","firepoint","barrel"},
+    PreviewStock={"buttstock","stockend","stock"},
+    PreviewGrip={"rightgripattachment","gripattachment","pistolgrip","reargrip","grip"},
+    PreviewOptic={"scope","scopebody","scopehousing","optic","opticbody","sight","sightbody","scopeassembly","opticassembly"}
+}
+local function resolveDisplay(item,choice)
+    local storage=game:GetService("ReplicatedStorage")
+    local assets=storage:FindFirstChild("Assets")
+    local glove=item.type and item.name
+    local weapon=glove and item.type or titleFor(item)
+    local finish=(choice~=item or glove) and choice.name or nil
+    local directory=finish and childPath(assets,"Skins",weapon,finish)
+    local materials=directory and childPath(directory,"Camera",choice.wear or "Factory New")
+    if repairPreview(item) and not materials then materials=targetMaterials(assets,weapon,finish,choice.wear,item) end
+    local function usable(value)
+        return value and (value:IsA("BasePart") or value:FindFirstChildWhichIsA("BasePart",true))
+    end
+    local function body(value)
+        if value then
+            local geometry=value:FindFirstChild("Weapon",true) or value
+            if usable(geometry) then return geometry end
+        end
+    end
+    local supplied=childPath(storage,"SkinPreviews",weapon)
+    if repairPreview(item) and not supplied then supplied=previewPath(childPath(storage,"SkinPreviews"),weapon,item) end
+    local exact=body(childPath(supplied,finish or "Stock")) or body(materials)
+    if exact then return exact end
+    if repairPreview(item) then
+        local folder=previewPath(childPath(assets,"Weapons"),weapon,item)
+        for _,kind in ipairs({"World","ThirdPerson","Character","Dropped","Model","Weapon"}) do
+            local candidate=body(childPath(folder,kind)) or body(previewPath(childPath(assets,"Weapons",kind),weapon,item))
+            if candidate and (not finish or materials) then return candidate,materials end
+        end
+        local candidate=body(previewPath(childPath(assets,"WorldModels"),weapon,item))
+        if candidate and (not finish or materials) then return candidate,materials end
+    end
+    local module=childPath(storage,"Database","Components","Libraries","Skins")
+    local library
+    if module and module:IsA("ModuleScript") then
+        local ok,result=pcall(require,module)
+        if ok and type(result)=="table" then library=result end
+    end
+    local function displayModel(method,...)
+        if library and type(library[method])=="function" then
+            local ok,model=pcall(library[method],...)
+            if ok and typeof(model)=="Instance" then return body(model) end
+        end
+    end
+    if glove then return displayModel("GetGloves",weapon,finish,nil) end
+    local template=body(childPath(assets,"Weapons",weapon,"Camera"))
+        or body(childPath(assets,"Weapons","Camera",weapon))
+        or body(childPath(assets,"CameraModels",weapon))
+    if repairPreview(item) and not template then
+        template=body(childPath(previewPath(childPath(assets,"Weapons"),weapon,item),"Camera"))
+            or body(previewPath(childPath(assets,"Weapons","Camera"),weapon,item))
+            or body(previewPath(childPath(assets,"CameraModels"),weapon,item))
+    end
+    template=template or displayModel("GetBaseWeaponModel",weapon,"Camera")
+    if template and (not finish or materials) then return template,materials end
+    return displayModel("GetCameraModel",weapon,finish)
+end
+local preferredPreview="Viewmodel"
+local function rigName(value)
+    return tostring(value or ""):lower():gsub("_stock$",""):gsub("[^%w]","")
+end
+local function armBranchName(name)
+    local key=rigName(name)
+    return key=="leftarm" or key=="rightarm" or key=="leftforearm" or key=="rightforearm"
+        or key=="leftupperarm" or key=="rightupperarm" or key=="leftlowerarm" or key=="rightlowerarm"
+        or key=="lefthand" or key=="righthand" or key=="leftglove" or key=="rightglove"
+        or key=="arms" or key=="viewmodelarms" or key=="hands" or key=="gloves"
+        or key=="arm" or key=="forearm" or key=="lowerarm" or key=="upperarm"
+        or key=="hand" or key=="glove" or key=="sleeve" or key=="sleeves"
+        or key=="armmesh" or key=="handsmesh" or key=="glovemesh" or key=="shirtmesh"
+        or key:match("^leftarm%d*$") or key:match("^rightarm%d*$")
+        or key=="armleft" or key=="armright" or key=="arml" or key=="armr"
+        or key=="larm" or key=="rarm" or key=="lhand" or key=="rhand" or key=="handl" or key=="handr"
+        or key=="forearml" or key=="forearmr" or key=="leftarmmesh" or key=="rightarmmesh"
+        or key=="lefthandmesh" or key=="righthandmesh" or key=="handmesh" or key=="viewmodelhand"
+        or key=="viewmodelglove" or key=="viewmodelarml" or key=="viewmodelarmr"
+end
+local function isPreviewArmBranch(part,root)
+    local current=part
+    while current and current~=root do
+        if armBranchName(current.Name) then return true end
+        current=current.Parent
+    end
+    return false
+end
+local function findRig(item,choice)
+    if repairPreview(item) then return end
+    local camera=workspace and workspace.CurrentCamera
+    if not camera or item.mesh or (item.type and item.name) then return end
+    local storage=game:GetService("ReplicatedStorage")
+    local weapon=titleFor(item)
+    local finish=choice~=item and choice.name or nil
+    local materials=finish and childPath(storage,"Assets","Skins",weapon,finish,"Camera",choice.wear or "Factory New")
+    local targeted=repairPreview(item)
+    if targeted and not materials then materials=targetMaterials(childPath(storage,"Assets"),weapon,finish,choice.wear,item) end
+    local function check(model,active)
+        if not model:IsA("Model") then return end
+        local gun=model:FindFirstChild("Weapon")
+        local left=model:FindFirstChild("Left Arm")
+        local right=model:FindFirstChild("Right Arm")
+        if not gun or not (left or right) then return end
+        local name=model:GetAttribute("SpecterGunName") or model:GetAttribute("WeaponName") or gun:GetAttribute("WeaponName") or model.Name
+        if targeted then
+            if targetKey(name)~=targetKey(weapon) then return end
+        elseif rigName(name)~=rigName(weapon) then return end
+        local worn=model:GetAttribute("SpecterGunSkin") or model:GetAttribute("SkinApplied") or model:GetAttribute("SkinName")
+        if type(worn)=="string" then
+            if targeted then
+                local taggedWeapon,taggedFinish=worn:match("^([^|]+)|([^|]+)")
+                if taggedWeapon and targetKey(taggedWeapon)==targetKey(weapon) then worn=taggedFinish
+                else worn=worn:match("^[^|]+") end
+                if worn and (targetKey(worn)=="default" or targetKey(worn)=="stock" or targetKey(worn)=="vanilla") then worn=nil end
+            else worn=worn:match("^[^|]+") end
+        end
+        local same=finish and worn==finish
+        if finish and not same and not materials then return end
+        if not finish and worn and worn~="Stock" and worn~="Vanilla" then return end
+        local mount=model:FindFirstChild("CameraPart",true) or model:FindFirstChild("Camera",true)
+        local eye
+        if active then eye=camera.CFrame
+        elseif mount and mount:IsA("BasePart") then eye=mount.CFrame
+        elseif mount and mount:IsA("Attachment") then eye=mount.WorldCFrame
+        elseif model.PrimaryPart then
+            local point=camera.CFrame:PointToObjectSpace(model.PrimaryPart.Position)
+            if point.Magnitude<6 then eye=camera.CFrame end
+        end
+        if not eye then return end
+        local surfaceSet
+        if not same then surfaceSet=materials end
+        return {root=model,eye=eye,materials=surfaceSet,live=active,camera=camera}
+    end
+    for _,container in ipairs({camera,camera:FindFirstChild("ViewmodelStash")}) do
+        for _,model in ipairs(container:GetChildren()) do
+            local rig=check(model,container==camera)
+            if rig then return rig end
+        end
+    end
+end
+local function previewAssembly(source,extras)
+    local allowed,order,edges,frames={},{},{},{}
+    local function include(root)
+        local function part(value)
+            if value:IsA("BasePart") and not allowed[value] then
+                allowed[value]=true
+                edges[value]={}
+                table.insert(order,value)
+            end
+        end
+        part(root)
+        for _,value in ipairs(root:GetDescendants()) do part(value) end
+    end
+    include(source)
+    for _,extra in ipairs(extras) do include(extra) end
+    local function edge(a,b,relative)
+        if not allowed[a] or not allowed[b] or a==b or not relative then return end
+        table.insert(edges[a],{b,relative})
+        table.insert(edges[b],{a,relative:Inverse()})
+    end
+    local owner=source
+    if source.Name=="Weapon" and source.Parent then owner=source.Parent end
+    for _,child in ipairs(owner:GetDescendants()) do
+        if child:IsA("JointInstance") or child:IsA("Motor6D") or child:IsA("Weld") or child:IsA("ManualWeld") then
+            if allowed[child.Part0] and allowed[child.Part1] and child.C0 and child.C1 then
+                edge(child.Part0,child.Part1,child.C0*child.C1:Inverse())
+            end
+        elseif child:IsA("RigidConstraint") then
+            local a,b=child.Attachment0,child.Attachment1
+            if a and b and allowed[a.Parent] and allowed[b.Parent] then edge(a.Parent,b.Parent,a.CFrame*b.CFrame:Inverse()) end
+        end
+    end
+    local function priority(part)
+        local key=targetKey(part.Name)
+        local value=#edges[part]*10+part.Size.Magnitude
+        if key=="handle" or key=="receiver" or key=="body" or key=="main" then value=value+10000 end
+        if opticName(part.Name) then value=value-1000 end
+        return value
+    end
+    table.sort(order,function(a,b) return priority(a)>priority(b) end)
+    local attached={}
+    for _,anchor in ipairs(order) do
+        if not frames[anchor] then
+            frames[anchor]=anchor.CFrame
+            local queue={anchor}
+            local index=1
+            while index<=#queue do
+                local from=queue[index]
+                index=index+1
+                for _,link in ipairs(edges[from]) do
+                    local to=link[1]
+                    if not frames[to] then
+                        frames[to]=frames[from]*link[2]
+                        table.insert(queue,to)
+                    end
+                end
+            end
+            if #queue>1 then for _,part in ipairs(queue) do attached[part]=true end end
+        end
+    end
+    return frames,attached
+end
+local function partIsOptic(part,source)
+    local current=part
+    while current and current~=source do
+        if opticName(current.Name) then return true end
+        current=current.Parent
+    end
+    return false
+end
+local function previewHelper(part,source,item)
+    if not (item.type and item.name) and isPreviewArmBranch(part,source) then return true end
+    local value=part
+    while value and value~=source do
+        local key=targetKey(value.Name)
+        if key=="viewmodellight" or key=="camerapart" or key=="aimpart" or key=="aimpoint" or key=="hitbox"
+            or key:find("scopeoverlay",1,true) or key:find("scopecamera",1,true)
+            or key:find("muzzleflash",1,true) or key:find("reloadprop",1,true) then return true end
+        if item.type=="r8revolver" then
+            if key:find("speedloader",1,true) or key:find("reload",1,true) or key:find("casing",1,true)
+                or key:find("cartridge",1,true) or key:find("bullet",1,true) or key:find("ammo",1,true) then return true end
+        end
+        value=value.Parent
+    end
+    return false
+end
+local function detachedRevolverParts(source,frames,attached,item)
+    local parts={}
+    for _,part in ipairs(source:GetDescendants()) do
+        if part:IsA("BasePart") and part.Transparency<1 and not previewHelper(part,source,item)
+            and (part.LocalTransparencyModifier or 0)<.99 then
+            local frame=frames[part] or part.CFrame
+            local low,high
+            local half=part.Size*.5
+            for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do
+                local point=frame:PointToWorldSpace(Vector3.new(x*half.X,y*half.Y,z*half.Z))
+                low=low and low:Min(point) or point
+                high=high and high:Max(point) or point
+            end end end
+            table.insert(parts,{part=part,low=low,high=high,span=part.Size.Magnitude})
+        end
+    end
+    local ignored={}
+    if #parts<2 then return ignored end
+    table.sort(parts,function(a,b) return a.span>b.span end)
+    local largest=parts[1].span
+    local margin=math.max(.02,largest*.085)
+    local reachable={[parts[1]]=true}
+    local queue={parts[1]}
+    local index=1
+    local function touches(a,b)
+        return a.low.X<=b.high.X+margin and b.low.X<=a.high.X+margin
+            and a.low.Y<=b.high.Y+margin and b.low.Y<=a.high.Y+margin
+            and a.low.Z<=b.high.Z+margin and b.low.Z<=a.high.Z+margin
+    end
+    while index<=#queue do
+        local from=queue[index]
+        index=index+1
+        for _,other in ipairs(parts) do
+            if not reachable[other] and touches(from,other) then
+                reachable[other]=true
+                table.insert(queue,other)
+            end
+        end
+    end
+    for _,part in ipairs(parts) do
+        if not reachable[part] and not attached[part.part] and part.span<largest*.55 then ignored[part.part]=true end
+    end
+    return ignored
+end
+local function previewBounds(parts)
+    local low,high
+    for _,part in ipairs(parts) do
+        local half=part.Size*.5
+        for x=-1,1,2 do
+            for y=-1,1,2 do
+                for z=-1,1,2 do
+                    local point=part.CFrame:PointToWorldSpace(Vector3.new(x*half.X,y*half.Y,z*half.Z))
+                    low=low and low:Min(point) or point
+                    high=high and high:Max(point) or point
+                end
+            end
+        end
+    end
+    return low,high
+end
+local function fitDetachedOptics(core,optics)
+    if #core==0 or #optics==0 then return end
+    local low,high=previewBounds(core)
+    local bottom,top=previewBounds(optics)
+    if not low or not bottom then return end
+    local body,scope=high-low,top-bottom
+    local long=math.max(body.X,body.Y,body.Z,.001)
+    local vertical=math.max(body.Y,long*.13)
+    if scope.Y<vertical*.90 and scope.Magnitude<long*.62 and bottom.Y<high.Y+vertical*.32 then return end
+    local factor=math.min(1,long*.42/math.max(scope.X,scope.Y,scope.Z,.001),vertical*.62/math.max(scope.Y,.001))
+    local middle=(bottom+top)*.5
+    local center=(low+high)*.5
+    local target=Vector3.new(
+        math.clamp(middle.X,center.X-body.X*.24,center.X+body.X*.24),
+        high.Y+scope.Y*factor*.5-long*.018,
+        center.Z)
+    for _,part in ipairs(optics) do
+        local offset=part.CFrame.Position-middle
+        local rotation=part.CFrame-part.CFrame.Position
+        part.CFrame=CFrame.new(target+offset*factor)*rotation
+        part.Size=part.Size*factor
+        local mesh=part:FindFirstChildOfClass("SpecialMesh")
+        if mesh and mesh.MeshType==Enum.MeshType.FileMesh then
+            mesh.Scale=mesh.Scale*factor
+            mesh.Offset=mesh.Offset*factor
+        end
+    end
+end
+local function makeDisplay(source,materials,item)
+    if not (item.type and item.name) and armBranchName(source.Name) then return end
+    local display=Instance.new("Model")
+    display.Name="Display"
+    local targeted=repairPreview(item)
+    local markers,extras={},{}
+    if targeted then
+        for name,aliases in pairs(targetMarkers) do markers[name]=markerPoint(source,aliases) end
+        if source.Name=="Weapon" and source.Parent and (source.Parent:IsA("Model") or source.Parent.Name=="Camera") then
+            for _,child in ipairs(source.Parent:GetChildren()) do
+                if child~=source and opticName(child.Name) then
+                    table.insert(extras,child)
+                    if not markers.PreviewOptic then
+                        if child:IsA("BasePart") then markers.PreviewOptic=child.Position
+                        elseif child:IsA("Model") then markers.PreviewOptic=child:GetPivot().Position end
+                    end
+                end
+            end
+        end
+    end
+    local frames,attached
+    local ignored={}
+    local coreCopies,opticCopies={},{}
+    if targeted then
+        frames,attached=previewAssembly(source,extras)
+        if item.type=="r8revolver" then ignored=detachedRevolverParts(source,frames,attached,item) end
+        for name,aliases in pairs(targetMarkers) do
+            markers[name]=markerPoint(source,aliases,frames) or markers[name]
+        end
+    end
+    local matched=0
+    local function copyPart(part)
+        if not part:IsA("BasePart") or part.Transparency>=1 or part.Name=="HumanoidRootPart" then return end
+        if not (item.type and item.name) and isPreviewArmBranch(part,source) then return end
+        if targeted and (ignored[part] or previewHelper(part,source,item) or (part.LocalTransparencyModifier or 0)>=.99) then return end
+        local copy=part:Clone()
+        if not copy then return end
+        for _,object in ipairs(copy:GetChildren()) do
+            if not (object:IsA("SurfaceAppearance") or object:IsA("DataModelMesh") or object:IsA("Decal") or object:IsA("Bone")) then
+                object:Destroy()
+            end
+        end
+        for _,object in ipairs(copy:GetDescendants()) do
+            if object:IsA("LuaSourceContainer") then object:Destroy() end
+        end
+        copy.Anchored=true
+        copy.CanCollide=false
+        copy.LocalTransparencyModifier=0
+        local surface=materials and materials:FindFirstChild(part.Name)
+        if surface and surface:IsA("SurfaceAppearance") and copy:IsA("MeshPart") then
+            local existing=copy:FindFirstChildOfClass("SurfaceAppearance")
+            if existing then existing:Destroy() end
+            local finish=surface:Clone()
+            finish.Name="SurfaceAppearance"
+            finish.Parent=copy
+            matched=matched+1
+        end
+        if targeted then
+            if frames[part] then copy.CFrame=frames[part] end
+            if partIsOptic(part,source) then
+                table.insert(opticCopies,copy)
+            else table.insert(coreCopies,copy) end
+        end
+        copy.Parent=display
+    end
+    copyPart(source)
+    for _,part in ipairs(source:GetDescendants()) do copyPart(part) end
+    if targeted then
+        for _,extra in ipairs(extras) do
+            copyPart(extra)
+            for _,part in ipairs(extra:GetDescendants()) do copyPart(part) end
+        end
+    end
+    if #display:GetChildren()==0 or (materials and matched==0) then display:Destroy() return end
+    local bounds,size=display:GetBoundingBox()
+    if targeted and #coreCopies>0 then
+        local low,high=previewBounds(coreCopies)
+        if low then bounds=CFrame.new((low+high)*.5) size=high-low end
+    end
+    local rotation=CFrame.new()
+    if size.Z>size.X and size.Z>size.Y then
+        rotation=CFrame.Angles(0,math.pi/2,0)
+    elseif size.Y>size.X and size.Y>size.Z then
+        rotation=CFrame.Angles(0,0,math.pi/2)
+    end
+    local normalize=rotation*bounds:Inverse()
+    display:PivotTo(normalize*display:GetPivot())
+    if targeted then
+        if item.type=="aug" or item.type=="sg553" then
+            fitDetachedOptics(coreCopies,opticCopies)
+        end
+        local pivot=display:GetPivot()
+        for name,point in pairs(markers) do
+            display:SetAttribute(name,pivot:PointToObjectSpace(normalize:PointToWorldSpace(point)))
+        end
+        if #opticCopies>0 then
+            local low,high=previewBounds(opticCopies)
+            if low then display:SetAttribute("PreviewOptic",pivot:PointToObjectSpace((low+high)*.5)) end
+        end
+    end
+    local center,extent=display:GetBoundingBox()
+    local radius=math.max(.05,extent.Magnitude*.5)
+    return display,center.Position,radius/math.sin(math.rad(12))*1.04
+end
+
+local function storedRig(item,choice)
+    if repairPreview(item) then return end
+    if item.mesh or (item.type and item.name) then return end
+    local storage=game:GetService("ReplicatedStorage")
+    local name=titleFor(item)
+    local finish=choice~=item and choice.name or nil
+    local assets=storage:FindFirstChild("Assets")
+    local materials=finish and childPath(assets,"Skins",name,finish,"Camera",choice.wear or "Factory New")
+    local targeted=repairPreview(item)
+    if targeted and not materials then materials=targetMaterials(assets,name,finish,choice.wear,item) end
+    local function inspectTemplate(model,skin)
+        if not model or not model:IsA("Model") or not model:FindFirstChild("Weapon") then return end
+        if not (model:FindFirstChild("Left Arm") or model:FindFirstChild("Right Arm")) then return end
+        local eye
+        for _,id in ipairs({"CameraPart","Camera","CameraBone","HumanoidRootPart"}) do
+            local anchor=model:FindFirstChild(id,true)
+            if anchor and anchor:IsA("BasePart") then eye=anchor.CFrame break end
+            if anchor and anchor:IsA("Attachment") then eye=anchor.WorldCFrame break end
+        end
+        if not eye then return end
+        return {root=model,materials=skin,eye=eye,stored=true}
+    end
+    local model=inspectTemplate(childPath(storage,"SkinPreviews",name,finish or "Stock"))
+    if targeted and not model then
+        model=inspectTemplate(childPath(previewPath(childPath(storage,"SkinPreviews"),name,item),finish or "Stock"))
+    end
+    if model then return model end
+    if not finish or materials then
+        model=inspectTemplate(childPath(assets,"Weapons",name,"Camera"),materials)
+            or inspectTemplate(childPath(assets,"Weapons","Camera",name),materials)
+            or inspectTemplate(childPath(assets,"CameraModels",name),materials)
+        if targeted and not model then
+            model=inspectTemplate(childPath(previewPath(childPath(assets,"Weapons"),name,item),"Camera"),materials)
+                or inspectTemplate(previewPath(childPath(assets,"Weapons","Camera"),name,item),materials)
+                or inspectTemplate(previewPath(childPath(assets,"CameraModels"),name,item),materials)
+        end
+        if model then return model end
+    end
+    local module=childPath(storage,"Database","Components","Libraries","Skins")
+    if module and module:IsA("ModuleScript") then
+        local library=require(module)
+        if type(library.GetCameraModel)=="function" then
+            local cameraModel=library.GetCameraModel(name,finish)
+            if typeof(cameraModel)=="Instance" then return inspectTemplate(cameraModel,materials) end
+        end
+    end
+end
+local function fitTargetPreview(model,length,scale,bounds,extent,axis,center)
+    local pivot=model:GetPivot()
+    local function position(name)
+        local value=model:GetAttribute(name)
+        if value then return bounds:PointToObjectSpace(pivot:PointToWorldSpace(value*scale)) end
+        local point=markerPoint(model,targetMarkers[name])
+        if point then return bounds:PointToObjectSpace(point) end
+    end
+    local muzzle,stock,grip,optic=position("PreviewMuzzle"),position("PreviewStock"),position("PreviewGrip"),position("PreviewOptic")
+    local longAxis
+    if extent.X>=extent.Z and extent.X>=extent.Y then longAxis=Vector3.new(-1,0,0)
+    elseif extent.Z>=extent.Y then longAxis=Vector3.new(0,0,-1)
+    else longAxis=Vector3.new(0,-1,0) end
+    local forward=longAxis
+    local reference=muzzle and (stock and muzzle-stock or muzzle) or (stock and stock*(-1))
+    if reference and reference.Magnitude>length*.07 then
+        local projected=reference:Dot(longAxis)
+        if math.abs(projected)>length*.07 then
+            forward=longAxis*(projected>=0 and 1 or -1)
+        end
+    end
+    local up=Vector3.new(0,1,0)
+    if math.abs(forward:Dot(up))>.95 then up=Vector3.new(0,0,1) end
+    if optic then
+        local opticUp=optic-forward*optic:Dot(forward)
+        if grip then
+            local delta=optic-grip
+            opticUp=delta-forward*delta:Dot(forward)
+        end
+        if opticUp.Magnitude>length*.035 then
+            local candidate=opticUp.Unit
+            if math.abs(candidate:Dot(up))>.55 then
+                if candidate:Dot(up)<0 then up=up*(-1) end
+            elseif math.abs(forward:Dot(candidate))<.05 then
+                up=candidate
+            end
+        end
+    end
+    local rotation=CFrame.lookAt(Vector3.new(0,0,0),forward,up):Inverse()
+    if grip then
+        local point=rotation:PointToWorldSpace(grip)
+        local desired=axis*CFrame.new(Vector3.new(0,-.28,0)-point)
+        local difference=axis:PointToObjectSpace(desired.Position)-axis:PointToObjectSpace(center.Position)
+        if difference.Magnitude<length*.42 then center=desired end
+    end
+    return center,rotation
+end
+local function heldDisplay(weapon,item)
+    local rig=Instance.new("Model")
+    rig.Name="Display"
+    local compact=({glock18=true,usps=true,p250=true,tec9=true,fiveseven=true,deserteagle=true,r8revolver=true,zeus=true})[item.type]
+    local knife=not item.type and not item.mesh
+    local length=knife and 1.38 or compact and 1.12 or 3.28
+    local axis=CFrame.new(.53,-.53,-1.56)*CFrame.Angles(math.rad(3),math.rad(16),math.rad(-5))
+    local front=knife and .68 or compact and .32 or .62
+    local center=axis*CFrame.new(0,knife and .08 or 0,-front)
+    if item.mesh then
+        local part=weapon:Clone()
+        local mesh=part:FindFirstChildOfClass("SpecialMesh")
+        if mesh then mesh.Scale=mesh.Scale*(length/4) end
+        part.CFrame=center*CFrame.Angles(0,-math.pi/2,0)*part.CFrame
+        part.Parent=rig
+    else
+        local model=weapon:Clone()
+        local _,size=model:GetBoundingBox()
+        local scale=length/math.max(size.X,size.Y,size.Z,.001)
+        model:ScaleTo(model:GetScale()*scale)
+        local bounds,extent=model:GetBoundingBox()
+        if repairPreview(item) then
+            local rotation
+            center,rotation=fitTargetPreview(model,length,scale,bounds,extent,axis,center)
+            model:PivotTo(center*rotation*bounds:Inverse()*model:GetPivot())
+        else
+            local facing=-math.pi/2
+            local tip=model:FindFirstChild("Muzzle",true) or model:FindFirstChild("MuzzlePart",true)
+            if tip and tip:IsA("BasePart") and tip.Position.X>bounds.Position.X then facing=math.pi/2 end
+            model:PivotTo(center*CFrame.Angles(0,facing,0)*bounds:Inverse()*model:GetPivot())
+        end
+        model.Name="Weapon"
+        model.Parent=rig
+    end
+    return rig,{stored=true,eye=CFrame.new(),parts={},scanFrame=center,scanLength=length}
+end
+
+local function measureFinish(model,rig)
+    if rig.scanFrame then return rig.scanFrame,rig.scanLength end
+    local weapon=model:FindFirstChild("Weapon")
+    if not weapon then return end
+    local low,high,anchor
+    local longest=0
+    local function include(part)
+        if not part:IsA("BasePart") or part.Transparency>=1 then return end
+        if part.Size.Magnitude>longest then anchor,longest=part,part.Size.Magnitude end
+        local relative=rig.eye:ToObjectSpace(part.CFrame)
+        local half=part.Size*.5
+        for x=-1,1,2 do
+            for y=-1,1,2 do
+                for z=-1,1,2 do
+                    local point=relative:PointToWorldSpace(Vector3.new(x*half.X,y*half.Y,z*half.Z))
+                    low=low and low:Min(point) or point
+                    high=high and high:Max(point) or point
+                end
+            end
+        end
+    end
+    include(weapon)
+    for _,piece in ipairs(weapon:GetDescendants()) do include(piece) end
+    if not low then return end
+    local extent=high-low
+    local center=(low+high)*.5
+    local length=math.max(.1,extent.Z,extent.X,extent.Y*1.28)
+    return anchor.CFrame:ToObjectSpace(rig.eye*CFrame.new(center)),length,anchor
+end
+
+local function inspect(parent,item,goBack)
+    stopViewer()
+    parent:ClearAllChildren()
+    local links={}
+    activeViewer=links
+    local function bind(signal,callback)
+        table.insert(links,signal:Connect(callback))
+    end
+    local card=frame(parent,"WeaponDetail",2,1,895,549,white,0)
+    corner(card,5)
+    gradient(card,{{0,19,20,23},{.48,28,31,36},{1,17,19,22}},90)
+    local stage=frame(card,"Stage",8,45,879,365,nil,1)
+    stage.ClipsDescendants=true
+    stage.Active=true
+    local back=key(card,"Back",12,8,66,29,goBack)
+    local caption=text(card,"Caption",titleFor(item),92,7,440,31,18,white)
+    caption.TextXAlignment=Enum.TextXAlignment.Left
+    local angle=text(card,"Angle","",778,415,102,29,12,muted)
+    angle.TextXAlignment=Enum.TextXAlignment.Right
+    local choices={item}
+    for _,skin in ipairs(variants(item)) do table.insert(choices,skin) end
+    local function skinchoicekind(target)
+        if target.mesh then return "model" end
+        for _,entry in ipairs(glove_skins) do if entry==target then return "glove" end end
+        for _,entry in ipairs(knife_types) do if entry==target then return "knife" end end
+        local gun=gun_names[target.type]
+        if gun then return "gun",gun end
+        return nil
+    end
+    local function applypicked(choice,isbase)
+        local cfg=getgenv().SkinConfig
+        if type(cfg)~="table" then return end
+        local kind,gun=skinchoicekind(item)
+        if kind=="model" then
+            if type(item.key)~="string" then return end
+            local weapon
+            for skinType,list in pairs(gun_models) do
+                if not weapon then
+                    for _,def in ipairs(list) do
+                        if def==item then weapon=gun_names[skinType] break end
+                    end
+                end
+            end
+            if not weapon then return end
+            if type(cfg.GunModels)~="table" then cfg.GunModels={} end
+            cfg.GunModels[weapon]=item.key
+            if type(cfg.GunSkins)=="table" then cfg.GunSkins[weapon]=nil end
+            local refresh=getgenv().SpecterForceViewmodelRefresh
+            if type(refresh)=="function" then task.defer(function() pcall(refresh,true) end) end
+            return
+        end
+        if kind=="knife" then
+            cfg.DK=item.name
+            cfg.DS=isbase and "" or tostring(choice and choice.name or "")
+            cfg.DW="Factory New"
+            return
+        end
+        if kind=="glove" then
+            cfg.GG=item.type
+            cfg.GS=item.name
+            cfg.GW="Factory New"
+            return
+        end
+        if kind=="gun" then
+            if type(cfg.GunSkins)~="table" then cfg.GunSkins={} end
+            if isbase then
+                cfg.GunSkins[gun]=nil
+            else
+                cfg.GunSkins[gun]=tostring(choice.name)
+                cfg.GunWear=choice.wear or "Factory New"
+                if type(cfg.GunModels)=="table" then cfg.GunModels[gun]=nil end
+            end
+        end
+    end
+    local index=1
+    do
+        local cfg=getgenv().SkinConfig
+        local kind,gun=skinchoicekind(item)
+        local wanted
+        if kind=="gun" and type(cfg)=="table" and type(cfg.GunSkins)=="table" then
+            wanted=cfg.GunSkins[gun]
+        elseif kind=="knife" and type(cfg)=="table" and cfg.DK==item.name then
+            wanted=cfg.DS
+        end
+        if wanted and wanted~="" then
+            for position,variant in ipairs(choices) do
+                if position>1 and variant.name==wanted then index=position break end
+            end
+        end
+    end
+    local search=filter.Text:lower()
+    if search~="" and not titleFor(item):lower():find(search,1,true) then
+        for position,variant in ipairs(choices) do
+            if titleFor(variant):lower():find(search,1,true) then index=position break end
+        end
+    end
+    local yaw,targetYaw,zoomLevel=0,0,1
+    local position,targetPosition=0,0
+    local dragMode="Move"
+    local modeButtons={}
+    local dragAction
+    local flatCard=false
+    local touchArea=new("TextButton","DragSurface",stage,{
+        BackgroundTransparency=1,BorderSizePixel=0,Text="",AutoButtonColor=false,
+        Active=true,Size=UDim2.fromScale(1,1),ZIndex=12
+    })
+    local auto=false
+    local pointer,lastX
+    local camera,origin,distance
+    local inspectSide=Vector3.new(0,0,1)
+    local request=0
+    local image=new("ImageLabel","Artwork",stage,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
+        BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Size=UDim2.fromOffset(835,341)})
+    local spin,quarter
+    local function setSpin(enabled)
+        if auto and not enabled then targetYaw=yaw end
+        auto=enabled and camera~=nil
+        spin.Text=auto and "Pause" or "Auto-spin"
+        spin.TextColor3=auto and accent or white
+    end
+    local viewButtons={}
+    local activeMode
+    local rigView,rigCamera,rigEye,nativeRig
+    local inspectCamera
+    local sway,aim,clock=0,0,0
+    local viewCenter,viewSide,viewDistance
+    local revealOffset=0
+    local autoScan,hover,phase=true,false,0
+    local scanButton
+    local function syncRig()
+        if not nativeRig or not rigCamera or not rigView.Visible then return end
+        local source=nativeRig.camera
+        if nativeRig.live and source==workspace.CurrentCamera and nativeRig.root.Parent==source then
+            rigEye=source.CFrame
+            for _,link in ipairs(nativeRig.parts) do
+                local src,dst=link[1],link[2]
+                if src.Parent and dst.Parent then
+                    if link[3] then dst.Transform=src.Transform
+                    elseif link[4] then dst.CFrame=src.CFrame*link[4]
+                    else dst.CFrame=src.CFrame end
+                end
+            end
+        end
+        local radians=math.rad(math.clamp(3+17*sway+6*revealOffset,-14,20))
+        local offset=CFrame.Angles(0,radians,0):VectorToWorldSpace(viewSide)
+        local direction=(offset+Vector3.new(0,.09,0)).Unit
+        rigCamera.CFrame=CFrame.lookAt(viewCenter+direction*viewDistance,viewCenter)
+        local half=math.tan(math.rad(13))/zoomLevel
+        rigCamera.FieldOfView=math.clamp(math.deg(2*math.atan(half)),1,120)
+    end
+    local function placePreview()
+
+        image.Position=UDim2.fromScale(.5+position,.5)
+        local viewport=stage:FindFirstChild("ModelViewport")
+        if viewport then viewport.Position=UDim2.fromScale(position,0) end
+    end
+    local update
+    local function setMode(name)
+        pointer=nil
+        dragMode=name
+        for key,button in pairs(modeButtons) do
+            button.BackgroundTransparency=key==name and 0 or 1
+            button.TextColor3=key==name and white or muted
+        end
+        if flatCard and camera then
+            if name=="Move" then
+                setSpin(false)
+                yaw,targetYaw=0,0
+            end
+            image.Visible=name=="Move"
+            stage.ModelViewport.Visible=name=="Rotate"
+            if update then update() end
+        end
+    end
+    for i,name in ipairs({"Move","Rotate"}) do
+        modeButtons[name]=key(card,name,16+(i-1)*75,415,71,28,function()
+            setMode(name)
+        end)
+    end
+    update=function()
+        placePreview()
+        image.Size=UDim2.fromOffset(835*zoomLevel,341*zoomLevel)
+        syncRig()
+        if camera then
+            local radians=math.rad(yaw)
+            local side=CFrame.Angles(0,-radians,0):VectorToWorldSpace(inspectSide)
+            local offset=(side+Vector3.new(0,flatCard and 0 or .09,0)).Unit
+            camera.CFrame=CFrame.lookAt(origin+offset*(distance/zoomLevel),origin)
+        end
+        local percent=string.format("%d%%",math.floor(zoomLevel*100+.5))
+        local value=camera and (not flatCard or dragMode=="Rotate") and string.format("%03d°   %s",math.floor(yaw+.5)%360,percent) or percent
+        if angle.Text~=value then angle.Text=value end
+    end
+    local function refreshModes()
+        local available={["2D"]=not item.mesh,Viewmodel=rigView~=nil,Inspect=inspectCamera~=nil and not flatCard}
+        local requested=preferredPreview
+        if not available[requested] then
+            requested=available.Inspect and "Inspect" or "2D"
+        end
+        local changingMode=requested~=activeMode
+        if changingMode then
+            pointer=nil
+            setSpin(false)
+            hover=false
+            activeMode=requested
+        end
+        for name,button in pairs(viewButtons) do
+            button.Active=available[name]
+            button.AutoButtonColor=available[name]
+            button.BackgroundTransparency=name==activeMode and 0 or 1
+            button.TextColor3=name==activeMode and white or (available[name] and muted or rgb(81,81,86))
+        end
+        local first=activeMode=="Viewmodel"
+        local picture=activeMode=="2D"
+        camera=(activeMode=="Inspect" or (picture and flatCard)) and inspectCamera or nil
+        if rigView then rigView.Visible=first end
+        local viewport=stage:FindFirstChild("ModelViewport")
+        if viewport then viewport.Visible=camera~=nil and (not flatCard or dragMode=="Rotate") end
+        image.Visible=picture and (not camera or dragMode~="Rotate")
+        spin.Visible=camera~=nil
+        quarter.Visible=camera~=nil
+        modeButtons.Move.Visible=not first
+        scanButton.Visible=first
+        if first then scanButton.TextColor3=autoScan and accent or white end
+        modeButtons.Rotate.Visible=camera~=nil
+        if changingMode and activeMode=="Inspect" then
+            setMode("Rotate")
+        end
+        if not camera then
+            dragMode="Move"
+            modeButtons.Move.BackgroundTransparency=0
+            modeButtons.Move.TextColor3=white
+        end
+        update()
+    end
+    for i,name in ipairs({"2D","Viewmodel","Inspect"}) do
+        local x=({595,652,766})[i]
+        local width=({51,108,112})[i]
+        viewButtons[name]=key(card,name,x,8,width,29,function()
+            if not viewButtons[name].Active then return end
+            preferredPreview=name
+            refreshModes()
+        end)
+    end
+    scanButton=key(card,"Scan",16,415,110,28,function()
+        autoScan=not autoScan
+        scanButton.Text=autoScan and "Pause scan" or "Auto scan"
+        scanButton.TextColor3=autoScan and accent or white
+        aim=sway
+        phase=math.asin(math.clamp(sway,-1,1))
+    end)
+    scanButton.Text="Pause scan"
+    scanButton.TextColor3=accent
+    scanButton.Visible=false
+    local backup,backupRig
+    activeViewerCleanup=function()
+        if backup then backup:Destroy() backup=nil end
+    end
+    local function cameraFit(model,fullRotation)
+        local bounds,extent=model:GetBoundingBox()
+        local long=bounds.RightVector
+        if extent.Z>extent.X and extent.Z>=extent.Y then long=bounds.LookVector
+        elseif extent.Y>extent.X and extent.Y>extent.Z then long=bounds.UpVector end
+        local side=Vector3.new(-long.Z,0,long.X)
+        if side.Magnitude<.01 then side=Vector3.new(0,0,1) else side=side.Unit end
+        if side.Z<0 or (math.abs(side.Z)<.01 and side.X<0) then side=side*(-1) end
+        local fit=.1
+        local tangent=math.tan(math.rad(13))
+        local aspect=879/365
+        local angles=fullRotation and {0,15,30,45,60,75,90,105,120,135,150,165,180,195,210,225,240,255,270,285,300,315,330,345} or {-14,-5,3,12,20}
+        for _,scan in ipairs(angles) do
+            local direction=(CFrame.Angles(0,math.rad(scan),0):VectorToWorldSpace(side)+Vector3.new(0,.09,0)).Unit
+            local eye=CFrame.lookAt(bounds.Position+direction,bounds.Position)
+            for x=-1,1,2 do
+                for y=-1,1,2 do
+                    for z=-1,1,2 do
+                        local point=bounds:PointToWorldSpace(Vector3.new(x*extent.X/2,y*extent.Y/2,z*extent.Z/2))
+                        local relative=eye:PointToObjectSpace(point)
+                        local needed=relative.Z+1+math.max(math.abs(relative.X)/(tangent*aspect*.94),math.abs(relative.Y)/(tangent*.92))
+                        fit=math.max(fit,needed)
+                    end
+                end
+            end
+        end
+        return bounds.Position,side,fit*1.015
+    end
+    local function mountRig(model,rig)
+        viewCenter,viewSide,viewDistance=cameraFit(model)
+        revealOffset=1
+        if rigView then rigView:Destroy() end
+        nativeRig=rig
+        rigView=new("ViewportFrame","FirstPerson",stage,{Size=UDim2.fromScale(1,1),
+            BackgroundTransparency=1,Ambient=rgb(174,179,191),LightColor=rgb(255,242,220),
+            LightDirection=Vector3.new(-1,-1,-1),ZIndex=4,ImageTransparency=1})
+        model.Parent=rigView
+        rigCamera=new("Camera","Camera",rigView,{})
+        rigEye=rig.eye
+        rigView.CurrentCamera=rigCamera
+        refreshModes()
+        ease(rigView,{ImageTransparency=0})
+    end
+    local function rememberRig(model,rig)
+        if not model or not rig then return end
+        if backup and backup~=model then backup:Destroy() end
+        backup,backupRig=model,rig
+        mountRig(model,rig)
+    end
+    local tiles={}
+    local locker
+    local function highlightChoice()
+        for position,tile in ipairs(tiles) do
+            local selected=position==index
+            ease(tile.button,{BackgroundColor3=selected and rgb(36,40,46) or base})
+            ease(tile.outline,{Color=selected and accent or rgb(40,41,44),Transparency=selected and 0 or .45})
+            ease(tile.name,{TextColor3=selected and white or muted})
+        end
+    end
+    local function choose(position,initial)
+        if position==index and not initial then
+            pcall(applypicked,choices[index],index==1)
+            return
+        end
+        if backup then backup:Destroy() end
+        backup,backupRig=nil,nil
+        if rigView then rigView:Destroy() end
+        rigView,rigCamera,rigEye,inspectCamera,activeMode,nativeRig=nil,nil,nil,nil,nil,nil
+        request=request+1
+        local token=request
+        pointer=nil
+        index=position
+        yaw,targetYaw=0,0
+        position,targetPosition=0,0
+        sway,aim,phase=0,0,0
+        local choice=choices[index]
+        if not initial or #choices==1 then pcall(applypicked,choice,index==1) end
+        highlightChoice()
+        caption.Text=index==1 and titleFor(item) or titleFor(item).."  /  "..choice.name
+        caption.TextTransparency=1
+        caption.Position=UDim2.fromOffset(100,7)
+        ease(caption,{TextTransparency=0,Position=UDim2.fromOffset(92,7)})
+        local old=stage:FindFirstChild("ModelViewport")
+        if old then old:Destroy() end
+        camera=nil
+        flatCard=false
+        setSpin(false)
+        spin.Visible=false
+        quarter.Visible=false
+        image.Visible=not item.mesh
+        image.Image=choice.id or ""
+        image.ImageTransparency=1
+        ease(image,{ImageTransparency=0})
+        refreshModes()
+        local function valid()
+            return token==request and activeViewer==links and stage.Parent~=nil
+        end
+        local function show(cam,center,range,isCard,side)
+            camera,origin,distance=cam,center,range
+            inspectSide=side or Vector3.new(0,0,1)
+            inspectCamera=cam
+            camera.FieldOfView=26
+            image.Visible=false
+            spin.Visible=true
+            quarter.Visible=true
+            flatCard=isCard==true
+            stage.ModelViewport.ImageTransparency=1
+            refreshModes()
+            ease(stage.ModelViewport,{ImageTransparency=0})
+        end
+        if item.mesh then
+            local cam=buildmodelviewport(stage,item)
+            show(cam,Vector3.new(0,0,0),9.8)
+            pcall(applypicked,item,true)
+            local part=stage.ModelViewport:FindFirstChildOfClass("Part")
+            if part then
+                task.spawn(function()
+                    local ok,model,rig=pcall(heldDisplay,part,item)
+                    if ok and model then
+                        if valid() then rememberRig(model,rig) else model:Destroy() end
+                    end
+                end)
+            end
+            return
+        end
+        task.spawn(function()
+            local ok,display,center,range=pcall(function()
+                local source,materials=resolveDisplay(item,choice)
+                if source and valid() then
+                    local model,center,range=makeDisplay(source,materials,item)
+                    if model then return model,center,range end
+                end
+                if not valid() or item.mesh or (item.type and item.name) then return end
+                local live=findRig(item,choice)
+                local rig=live or storedRig(item,choice)
+                if rig and valid() then
+                    local weapon=rig.root:FindFirstChild("Weapon")
+                    if weapon then return makeDisplay(weapon,rig.materials,item) end
+                end
+            end)
+            if not valid() then
+                if ok and display then display:Destroy() end
+                return
+            end
+            if not ok or not display then
+                local view=new("ViewportFrame","ModelViewport",stage,{
+                    Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Ambient=white,
+                    LightColor=rgb(32,32,32),ZIndex=4})
+                local board=new("Part","Print",view,{
+                    Anchored=true,CanCollide=false,Size=Vector3.new(3.8,3.8,.045),
+                    CFrame=CFrame.new(),Transparency=1,CastShadow=false})
+                for _,side in ipairs({Enum.NormalId.Front,Enum.NormalId.Back}) do
+                    new("Decal","Artwork",board,{Face=side,Texture=choice.id})
+                end
+                local cam=new("Camera","Camera",view,{})
+                view.CurrentCamera=cam
+                show(cam,Vector3.new(0,0,0),9.65,true)
+                return
+            end
+            local viewport=new("ViewportFrame","ModelViewport",stage,{Size=UDim2.fromScale(1,1),
+                BackgroundTransparency=1,Ambient=rgb(180,180,188),LightColor=white,
+                LightDirection=Vector3.new(-1,-1,-1),ZIndex=4})
+            display.Parent=viewport
+            local cam=new("Camera","Camera",viewport,{})
+            viewport.CurrentCamera=cam
+            local fitted,fitCenter,fitSide,fitRange=pcall(cameraFit,display,true)
+            if fitted then show(cam,fitCenter,fitRange,false,fitSide) else show(cam,center,range) end
+            if not backup and not (item.type and item.name) and item.type~="gloves" then
+                local built,model,rig=pcall(heldDisplay,display,item)
+                if built and model then
+                    if valid() then rememberRig(model,rig) else model:Destroy() end
+                end
+            end
+        end)
+    end
+    rule(card,16,449,863)
+    spin=key(card,"Auto-spin",168,415,109,28,function() setMode("Rotate") setSpin(not auto) end)
+    setSpin(auto)
+    local function magnify(delta)
+        zoomLevel=math.clamp(zoomLevel+delta,.5,2.5)
+        update()
+    end
+    key(card,"−",613,415,36,28,function() magnify(-.15) end)
+    key(card,"+",655,415,36,28,function() magnify(.15) end)
+    quarter=key(card,"90°",283,415,64,28,function() setMode("Rotate") setSpin(false) targetYaw=targetYaw+90 end)
+    key(card,"Reset",699,415,72,28,function()
+        setSpin(false)
+        pointer=nil
+        sway,aim,clock,phase=0,0,0,0
+        position,targetPosition=0,0
+        yaw,targetYaw,zoomLevel=0,0,1
+        update()
+    end)
+    locker=new("ScrollingFrame","SkinLocker",card,{
+        BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(12,459),
+        Size=UDim2.fromOffset(871,80),ScrollBarThickness=3,ScrollBarImageColor3=accent,
+        ScrollingDirection=Enum.ScrollingDirection.X,CanvasSize=UDim2.fromOffset(math.max(871,#choices*143+4),0),
+        ClipsDescendants=true
+    })
+    for position,choice in ipairs(choices) do
+        local cell=key(locker,"",3+143*(position-1),2,136,69,function()
+            choose(position,false)
+        end)
+        cell.Name=position==1 and "Default" or tostring(choice.name)
+        cell.AutoButtonColor=false
+        local border=stroke(cell,rgb(40,41,44),.45)
+        local thumbnail=new("ImageLabel","FinishIcon",cell,{
+            BackgroundTransparency=1,Position=UDim2.fromOffset(8,4),Size=UDim2.fromOffset(120,40),
+            Image=choice.id or "",ScaleType=Enum.ScaleType.Fit
+        })
+        local name=text(cell,"FinishName",position==1 and (item.name and titleFor(item) or "Default") or tostring(choice.name),5,45,126,21,12,muted)
+        name.TextXAlignment=Enum.TextXAlignment.Center
+        tiles[position]={button=cell,outline=border,name=name}
+        bind(cell.MouseEnter,function()
+            if index~=position then ease(cell,{BackgroundColor3=rgb(30,31,35)}) end
+            ease(thumbnail,{Position=UDim2.fromOffset(8,2)})
+        end)
+        bind(cell.MouseLeave,function()
+            if index~=position then ease(cell,{BackgroundColor3=base}) end
+            ease(thumbnail,{Position=UDim2.fromOffset(8,4)})
+        end)
+    end
+    if index>6 then locker.CanvasPosition=Vector2.new(math.max(0,143*(index-6)),0) end
+    setMode("Rotate")
+    choose(index,true)
+    bind(touchArea.InputBegan,function(input)
+        if pointer then return end
+        local kind=input.UserInputType
+        if kind~=Enum.UserInputType.MouseButton1 and kind~=Enum.UserInputType.Touch and kind~=Enum.UserInputType.MouseButton2 then return end
+        dragAction=kind==Enum.UserInputType.MouseButton2 and "Rotate" or dragMode
+        if activeMode=="Viewmodel" then dragAction="Sway" end
+        if dragAction=="Rotate" and not camera then return end
+        if flatCard and dragAction=="Rotate" then setMode("Rotate") end
+        pointer,lastX=input,input.Position.X
+        setSpin(false)
+    end)
+    bind(inputService.InputChanged,function(input)
+        if not gui.Enabled then return end
+        if not pointer then
+            if activeMode=="Viewmodel" and input.UserInputType==Enum.UserInputType.MouseMovement then
+                local x=(input.Position.X-stage.AbsolutePosition.X)/math.max(1,stage.AbsoluteSize.X)
+                local y=(input.Position.Y-stage.AbsolutePosition.Y)/math.max(1,stage.AbsoluteSize.Y)
+                hover=x>=0 and x<=1 and y>=0 and y<=1
+                if hover then aim=(x-.5)*2 end
+            end
+            return
+        end
+        if pointer.UserInputType==Enum.UserInputType.Touch then
+            if input~=pointer then return end
+        elseif input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+        local width=math.max(1,stage.AbsoluteSize.X)
+        local change=(input.Position.X-lastX)/width
+        if dragAction=="Sway" then
+            aim=math.clamp(aim+change*2.4,-1,1)
+        elseif dragAction=="Move" then
+            targetPosition=math.clamp(targetPosition+change,-.42,.42)
+        else
+            targetYaw=targetYaw+change*360
+        end
+        lastX=input.Position.X
+    end)
+    bind(inputService.InputEnded,function(input)
+        if pointer and (input==pointer or (pointer.UserInputType~=Enum.UserInputType.Touch and pointer.UserInputType==input.UserInputType)) then pointer=nil hover=false end
+    end)
+    bind(touchArea.MouseLeave,function() hover=false end)
+    local function cancel() pointer=nil hover=false end
+    bind(inputService.WindowFocusReleased,cancel)
+    bind(gui:GetPropertyChangedSignal("Enabled"),cancel)
+    bind(runService.RenderStepped,function(dt)
+        if not gui.Enabled then return end
+        local step=math.min(dt,.1)
+        if activeMode=="Viewmodel" then
+            revealOffset=revealOffset*math.exp(-15*step)
+            if autoScan then clock=clock+step end
+            if autoScan and not pointer and not hover then
+                phase=(phase+step*.78)%(2*math.pi)
+                aim=math.sin(phase)
+            end
+            local response=(hover or pointer) and 12 or 5
+            sway=sway+(aim-sway)*(1-math.exp(-response*step))
+            syncRig()
+        end
+        if position~=targetPosition then
+            position=position+(targetPosition-position)*(1-math.exp(-36*step))
+            if math.abs(position-targetPosition)<.0001 then position=targetPosition end
+            placePreview()
+        end
+        if not camera then return end
+        if auto then targetYaw=targetYaw+step*28 end
+        if yaw==targetYaw then return end
+        yaw=yaw+(targetYaw-yaw)*(1-math.exp(-24*step))
+        if math.abs(targetYaw-yaw)<.01 then
+            yaw=targetYaw%360
+            targetYaw=yaw
+        end
+        update()
+    end)
+    update()
+end
+gui.Destroying:Connect(stopViewer)
+local function fonttag(color,value)
+    return '<font color="'..hex(color)..'">'..value..'</font>'
+end
+local ammo={ReloadColor=accent,CurrentColor=white,SlashColor=rgb(226,151,115),RemainingColor=rgb(226,145,149)}
+                    local samples = {
+                        st = { "stand", "running", "crouch", "jumping", "shifting", "sneaking" },
+                        combat = { "target Nettspend", "tb shot!", "declined target wall", "manual left", "exploit rapidfire" },
+                    }
+                    local pstate = { last = nil, ammo = 30, ammoat = 0, reloadtill = 0, lastcur = nil }
+                    local function samplefor(key, now)
+                        local list = samples[key]
+                        return list[(math.floor(now / 1.8) % #list) + 1]
+                    end
+
+                    local function ammosample(now)
+                        if now < pstate.reloadtill then return fonttag(ammo.ReloadColor, "reloading"), nil end
+                        if pstate.ammo <= 0 then pstate.ammo = 30 end
+                        if now - pstate.ammoat >= 0.35 then
+                            pstate.ammoat = now
+                            pstate.ammo = pstate.ammo - 1
+                            if pstate.ammo <= 0 then
+                                pstate.ammo = 0
+                                pstate.reloadtill = now + 1.4
+                            end
+                        end
+                        local cur = pstate.ammo
+                        return fonttag(ammo.CurrentColor, tostring(cur))
+                            .. fonttag(ammo.SlashColor, "/")
+                            .. fonttag(ammo.CurrentColor, "30")
+                            .. fonttag(ammo.SlashColor, "/")
+                            .. fonttag(ammo.RemainingColor, "90"), cur
+                    end
+
+local palette={rgb(93,149,201),rgb(246,246,248),rgb(246,55,54),rgb(98,196,147),rgb(152,117,216),rgb(255,169,107)}
+local values,colors={},{}
+local function enabled(row)
+    return values[row]==true
+end
+local function previewSlots(entries)
+    local result={}
+    local function visit(list)
+        for _,row in ipairs(list) do
+            if row.slot then result[row.slot]=row end
+            if row.children then visit(row.children) end
+        end
+    end
+    visit(entries)
+    return result
+end
+local esp=previewSlots(sections.ESP)
+local indicator=previewSlots(sections.Indicator)
+values[esp[1]]=true
+for _,index in ipairs({1,9,15,19,27,30}) do values[indicator[index]]=true end
+colors[esp[18]]=palette[3]
+colors[esp[29]]=palette[1]
+colors[esp[20]]=palette[4]
+colors[indicator[10]]=rgb(239,112,173)
+colors[indicator[21]]=ammo.RemainingColor
+colors[indicator[23]]=ammo.SlashColor
+colors[indicator[24]]=ammo.ReloadColor
+local function hue(row)
+    return colors[row] or palette[2]
+end
+local baseAsset,overlayAsset
+local updateAvatar,updateIndicator
+local function makeIndicator(parent,offset)
+    local panel=frame(parent,"IndicatorPreview",2,offset,439,160,rgb(29,29,30),0)
+    corner(panel,6)
+    stroke(panel,rgb(58,58,61),.54)
+    local function pixel(name,y,size,color)
+        local item=text(panel,name,"",0,y,439,21,size,color,Enum.Font.Code)
+        item.RichText=true
+        item.TextStrokeTransparency=.36
+        return item
+    end
+    local watermark=pixel("PreviewWatermark",7,15,white)
+    watermark.Text="SPECTER.CLUB"
+    local shimmer=gradient(watermark,{{0,249,180,119},{.45,253,210,158},{.55,191,235,106},{1,156,220,146}},0)
+    local state=pixel("PreviewState",30,18,white)
+    local combat=pixel("PreviewCombat",50,18,white)
+    local rounds=pixel("PreviewAmmo",70,18,white)
+    local track=frame(panel,"AmmoTrack",153,98,133,5,rgb(15,15,16),0)
+    corner(track,2)
+    local fill=frame(track,"Fill",0,0,30,5,accent,0)
+    corner(fill,2)
+    local warning=pixel("PreviewWarning",108,15,rgb(229,90,142))
+    warning.Text="UNSAFE (ORIGIN SCAN REACH)"
+    local air=pixel("PreviewAir",130,15,white)
+    local start=os.clock()
+    pstate.ammo,pstate.ammoat,pstate.reloadtill=7,start,0
+    updateIndicator=function()
+        local now=os.clock()
+        local age=now-start
+        watermark.Visible=enabled(indicator[1])
+        watermark.TextColor3=hue(indicator[2])
+        shimmer.Offset=Vector2.new(.11*math.sin(age*2),0)
+        state.Visible=enabled(indicator[9])
+        local pink=colors[indicator[10]] and hue(indicator[10]) or rgb(239,112,173)
+        state.Text=fonttag(pink,"( ")..fonttag(hue(indicator[11]),"<b>"..samplefor("st",age+9).."</b>")..fonttag(pink," )")
+        combat.Visible=enabled(indicator[15])
+        warning.Visible=combat.Visible
+        combat.Text=samplefor("combat",age+5.4)
+        rounds.Visible=enabled(indicator[19])
+        track.Visible=rounds.Visible
+        ammo.CurrentColor=hue(indicator[20])
+        if colors[indicator[21]] then ammo.RemainingColor=hue(indicator[21]) end
+        if colors[indicator[23]] then ammo.SlashColor=hue(indicator[23]) end
+        if colors[indicator[24]] then ammo.ReloadColor=hue(indicator[24]) end
+        local message,count=ammosample(now)
+        rounds.Text=message
+        fill.Size=UDim2.fromOffset(math.floor(133*(count or 0)/30),5)
+        air.Visible=enabled(indicator[27])
+        air.TextColor3=hue(indicator[28])
+        air.Text=string.format("%+.2fT    %+.0f°/S",.35*math.sin(age*1.3+.29),140*math.sin(age*.9+.195))
+    end
+    updateIndicator()
+end
+local elapsed=0
+listen(runService.RenderStepped,function(delta)
+    if not updateIndicator or not gui.Enabled or not area.Visible then return end
+    elapsed=elapsed+delta
+    if elapsed>=.05 then elapsed=0 updateIndicator() end
+end)
+local expanded=false
+local draw
+local abrs=game:GetService("ReplicatedStorage")
+                local rifles = { "none", "AK-47", "M4A4", "M4A1-S", "AWP", "SSG 08", "AUG", "SG 553", "FAMAS", "Galil AR", "P90", "MP9", "MAC-10", "XM1014", "Nova", "MAG-7", "Sawed-Off", "Negev" }
+                local pistols = { "none", "Desert Eagle", "R8 Revolver", "P250", "Dual Berettas", "Tec-9", "Five-SeveN", "Glock-18", "USP-S" }
+                local miscs = { "zeus", "he grenade", "flashbang", "smoke grenade", "molotov" }
+                local miscnames = {
+                    zeus = "Zeus x27",
+                    ["he grenade"] = "HE Grenade",
+                    flashbang = "Flashbang",
+                    ["smoke grenade"] = "Smoke Grenade",
+                    molotov = "Molotov",
+                }
+                local itemdata = {}
+                local function iteminfo(name)
+                    if itemdata[name] ~= nil then return itemdata[name] or nil end
+                    local custom = abrs:FindFirstChild("Database") and abrs.Database:FindFirstChild("Custom")
+                    local module = custom and (custom.Weapons:FindFirstChild(name) or (custom:FindFirstChild("GameStats") and custom.GameStats.Equipment:FindFirstChild(name)))
+                    local ok, data = false, nil
+                    if module then ok, data = pcall(require, module) end
+                    itemdata[name] = (ok and type(data) == "table") and data or false
+                    return itemdata[name] or nil
+                end
+                local abicons = {}
+                for _, list in ipairs({ rifles, pistols }) do
+                    for _, name in ipairs(list) do
+                        local data = name ~= "none" and iteminfo(name)
+                        if data and type(data.Icon) == "string" then abicons[name] = data.Icon end
+                    end
+                end
+                for _, key in ipairs(miscs) do
+                    local data = iteminfo(miscnames[key])
+                    if data and type(data.Icon) == "string" then abicons[key] = data.Icon end
+                end
+
+local gunIcons={}
+local weapons={}
+for _,item in ipairs(skin_list) do
+    local name=gun_names[item.type]
+    if name then
+        gunIcons[name]=item.id
+        table.insert(weapons,name)
+    end
+end
+local chosen={Rifle="none",Pistol="none",Misc={}}
+local weaponIndex=2
+local function addIcon(parent,name,x,y,w,h)
+    local id=abicons[name] or gunIcons[miscnames[name] or name]
+    if id then
+        return new("ImageLabel","WeaponIcon",parent,{Image=id,BackgroundTransparency=1,
+            Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),ScaleType=Enum.ScaleType.Fit})
+    end
+    local fallback=frame(parent,"Equipment",x,y,w,h,nil,1)
+    local body=frame(fallback,"Body",w/2-6,9,12,16,muted,0)
+    corner(body,name=="he grenade" and 6 or 3)
+    frame(fallback,"Cap",w/2-4,5,8,4,muted,0)
+    frame(fallback,"Lever",w/2,4,10,2,accent,0)
+    frame(fallback,"Band",w/2-6,14,12,3,base,0)
+    return fallback
+end
+local control
+local function autobuysettings()
+    local cfg=getgenv().SpecterAutoBuy
+    if type(cfg)~="table" then
+        cfg={Enabled=false,Rifle="none",Pistol="none",Misc={}}
+        getgenv().SpecterAutoBuy=cfg
+    end
+    if type(cfg.Misc)~="table" then cfg.Misc={} end
+    return cfg
+end
+local function autobuykick()
+    local run=getgenv().SpecterRunAutoBuy
+    if type(run)=="function" then task.spawn(run) end
+end
+local function buyMenu(parent,offset,matches)
+    local cfg=autobuysettings()
+    chosen.Rifle=type(cfg.Rifle)=="string" and cfg.Rifle or "none"
+    chosen.Pistol=type(cfg.Pistol)=="string" and cfg.Pistol or "none"
+    chosen.Misc={}
+    for _,key in ipairs(miscs) do if table.find(cfg.Misc,key) then chosen.Misc[key]=true end end
+    local card=surface(parent,"Auto buy",offset,88)
+    control(card,sections["Auto buy"][1],46)
+    offset=offset+102
+    for _,entry in ipairs({{"Rifle",rifles},{"Pistol",pistols},{"Misc",miscs}}) do
+        local category,items=entry[1],entry[2]
+        local filtered={}
+        for _,item in ipairs(items) do
+            if matches(item) or matches(category) or matches("Auto buy") then table.insert(filtered,item) end
+        end
+        if #filtered>0 then
+            local height=52+math.ceil(#filtered/2)*46
+            local panel=surface(parent,category,offset,height)
+            local buttons={}
+            local function refresh()
+                for item,button in pairs(buttons) do
+                    local active=chosen[category]==item or (category=="Misc" and chosen.Misc[item])
+                    button.NameLabel.TextColor3=active and white or muted
+                    button.Border.Color=active and accent or rgb(39,39,42)
+                    button.BackgroundColor3=active and rgb(35,40,46) or rgb(24,24,26)
+                end
+            end
+            for index,item in ipairs(filtered) do
+                local button=key(panel,"",13+209*((index-1)%2),45+46*math.floor((index-1)/2),202,40,function()
+                    if category=="Misc" then chosen.Misc[item]=not chosen.Misc[item] else chosen[category]=item end
+                    if table.find(weapons,item) then weaponIndex=table.find(weapons,item) end
+                    local live=autobuysettings()
+                    if category=="Misc" then
+                        local picked={}
+                        for _,key in ipairs(miscs) do if chosen.Misc[key] then picked[#picked+1]=key end end
+                        live.Misc=picked
+                    else
+                        live[category]=item
+                    end
+                    refresh()
+                    autobuykick()
+                end)
+                button.Name=item
+                buttons[item]=button
+                stroke(button,base,0)
+                if item~="none" then addIcon(button,item,6,3,59,34) end
+                local name=label(button,item,69,5,128,13,muted)
+                name.Name="NameLabel"
+            end
+            refresh()
+            offset=offset+height+14
+        end
+    end
+    return offset
+end
+
+local function avatar(parent)
+    local height=expanded and 549 or 376
+    local card=surface(parent,"Preview",1,height)
+    local expand=flat(card,expanded and "−" or "＋",391,4,37,33,function() expanded=not expanded draw() end)
+    expand.TextColor3=muted
+    local size=height-122
+    local character=new("ImageLabel","PreviewBase",card,{BackgroundTransparency=1,Image=baseAsset or "rbxthumb://type=Avatar&id="..player.UserId.."&w=420&h=420",
+        Position=UDim2.fromOffset(220-size/2,63),Size=UDim2.fromOffset(size,size),ScaleType=Enum.ScaleType.Fit})
+    local overlay=new("ImageLabel","PreviewChams",character,{BackgroundTransparency=1,Image=overlayAsset or "",
+        Size=UDim2.fromScale(1,1),ScaleType=Enum.ScaleType.Fit,ImageTransparency=.16})
+    local half=math.floor(size*.248)
+    local body=frame(card,"Silhouette",220-half,63,2*half,size,nil,1)
+    local outline=stroke(body,white,.15)
+    local name=text(card,"PlayerName",player.DisplayName,65,43,310,19,12,white,Enum.Font.Code)
+    local health=frame(card,"Health",210-half,64,3,size-2,rgb(5,8,14),0)
+    local level=frame(health,"Level",0,size*.28,3,size*.72-2,palette[4],0)
+    local amount=text(card,"Value","72",188-half,53+size*.28,29,18,11,white,Enum.Font.Code)
+    local bar=frame(card,"Ammo",203-half,64,2,size-2,palette[1],0)
+    local flags=label(card,"$4750\nH\nRELOADING\nCATWALK",224+half,65,95,10,accent)
+    flags.Size=UDim2.fromOffset(95,57)
+    flags.Font=Enum.Font.Code
+    local weapon=text(card,"Weapon","M4A1-S",90,height-24,260,18,12,white,Enum.Font.Code)
+    local distance=text(card,"Range","0 FT",90,height-37,260,15,10,muted,Enum.Font.Code)
+                local previewskeletonpoints = {
+                    head = { 0.4925, 0.1421 },
+                    neck = { 0.5075, 0.2381 },
+                    lShoulder = { 0.4025, 0.2341 },
+                    lElbow = { 0.2850, 0.2261 },
+                    lHand = { 0.4125, 0.1040 },
+                    rShoulder = { 0.6050, 0.2361 },
+                    rElbow = { 0.6300, 0.3742 },
+                    rHand = { 0.6350, 0.5142 },
+                    pelvis = { 0.5125, 0.5202 },
+                    lHip = { 0.4425, 0.5462 },
+                    lKnee = { 0.4300, 0.6943 },
+                    lFoot = { 0.4225, 0.8904 },
+                    rHip = { 0.5575, 0.5502 },
+                    rKnee = { 0.5500, 0.6703 },
+                    rFoot = { 0.5400, 0.8304 },
+                }
+
+                local previewskeletonbones = {
+                    { "head", "neck" },
+                    { "neck", "lShoulder" },
+                    { "lShoulder", "lElbow" },
+                    { "lElbow", "lHand" },
+                    { "neck", "rShoulder" },
+                    { "rShoulder", "rElbow" },
+                    { "rElbow", "rHand" },
+                    { "neck", "pelvis" },
+                    { "pelvis", "lHip" },
+                    { "lHip", "lKnee" },
+                    { "lKnee", "lFoot" },
+                    { "pelvis", "rHip" },
+                    { "rHip", "rKnee" },
+                    { "rKnee", "rFoot" },
+                }
+    local skeleton=frame(character,"Skeleton",0,0,size,size,nil,1,4)
+    for _,pair in ipairs(previewskeletonbones) do
+        local a,b=previewskeletonpoints[pair[1]],previewskeletonpoints[pair[2]]
+        local dx,dy=(b[1]-a[1])*size,(b[2]-a[2])*size
+        local length=math.sqrt(dx*dx+dy*dy)
+        line(skeleton,"Bone",(a[1]+b[1])*size/2-length/2,(a[2]+b[2])*size/2,length,1.5,white,math.deg(math.atan2(dy,dx)))
+    end
+    weapon.Position=UDim2.fromOffset(90,height-46)
+    distance.Position=UDim2.fromOffset(90,height-59)
+    local icon=addIcon(card,weapons[weaponIndex],172,height-32,96,31)
+    for _,step in ipairs({-1,1}) do
+        flat(card,step<0 and "‹" or "›",step<0 and 109 or 299,height-39,32,32,function()
+            weaponIndex=(weaponIndex-1+step)%#weapons+1
+            updateAvatar()
+        end)
+    end
+    updateAvatar=function()
+        local function on(i) return enabled(esp[1]) and enabled(esp[i]) end
+        name.Visible=on(5)
+        name.Text=on(6) and player.DisplayName or player.Name
+        name.TextColor3=hue(esp[8])
+        outline.Enabled=on(10)
+        outline.Color=hue(esp[11])
+        body.BackgroundTransparency=on(14) and .78 or 1
+        body.BackgroundColor3=hue(esp[15])
+        overlay.Visible=on(17)
+        overlay.ImageColor3=hue(esp[18])
+        character.ImageColor3=on(17) and not overlayAsset and hue(esp[18]) or white
+        health.Visible=on(19)
+        level.BackgroundColor3=hue(esp[20])
+        amount.Visible=on(23)
+        amount.TextColor3=hue(esp[24])
+        bar.Visible=on(28)
+        bar.BackgroundColor3=hue(esp[29])
+        flags.Visible=on(32)
+        weapon.Visible=on(35)
+        weapon.TextColor3=hue(esp[36])
+        weapon.Text=weapons[weaponIndex]..(on(40) and "   7/30" or "")
+        icon.Visible=on(41)
+        icon.Image=abicons[weapons[weaponIndex]] or gunIcons[weapons[weaponIndex]]
+        icon.ImageColor3=hue(esp[42])
+        skeleton.Visible=on(55)
+        for _,bone in ipairs(skeleton:GetChildren()) do bone.BackgroundColor3=hue(esp[56]) end
+        distance.Visible=on(45)
+        distance.TextColor3=hue(esp[46])
+    end
+    updateAvatar()
+    if not expanded then makeIndicator(parent,391) end
+end
+local chipViews={}
+local labelViews={}
+local backendSet
+local function mountPicker()
+    local active,original,drag,mode
+    local angle,saturation,brightness=0,0,1
+    local diameter=168
+    local layer=frame(window,"ColorPicker",0,0,W,H,nil,1,50)
+    layer.Visible=false
+    local function close()
+        drag,mode,active=nil,nil,nil
+        layer.Visible=false
+    end
+    local outside=key(layer,"",0,0,W,H,close)
+    outside.Name="Dismiss"
+    outside.BackgroundTransparency=1
+    local popup=frame(layer,"Picker",0,0,236,302,rgb(23,23,25),0,2)
+    popup.Active=true
+    corner(popup,8)
+    stroke(popup,rgb(66,66,71),.25)
+    local title=label(popup,"Color",16,6,199,14,white)
+    rule(popup,14,40,208)
+    local wheel=frame(popup,"Wheel",16,53,diameter,diameter,nil,1)
+    wheel.Active=true
+    local bar=frame(popup,"Brightness",201,53,18,diameter,white,0)
+    bar.Active=true
+    corner(bar,5)
+    local ramp=new("UIGradient","Ramp",bar,{Rotation=90})
+    local cursor=frame(wheel,"Cursor",0,0,12,12,white,0,4)
+    cursor.AnchorPoint=Vector2.new(.5,.5)
+    corner(cursor,6)
+    stroke(cursor,rgb(12,12,14),0,2)
+    local ring=frame(cursor,"Ring",0,0,12,12,nil,1)
+    corner(ring,6)
+    stroke(ring,white,0,1)
+    local marker=frame(bar,"Marker",-3,0,24,4,white,0,3)
+    marker.AnchorPoint=Vector2.new(0,.5)
+    corner(marker,2)
+    stroke(marker,rgb(10,10,12),.2)
+    local previous=key(popup,"",16,239,30,23,function() end)
+    previous.Name="Original"
+    local currentColor=frame(popup,"Current",49,239,30,23,white,0)
+    corner(currentColor,4)
+    local code=field(popup,"Hex","#FFFFFF",88,234,131,32)
+    local built=false
+    local function polar(x,y)
+        return (math.atan2(-y,x)/(2*math.pi))%1,math.min(1,math.sqrt(x*x+y*y))
+    end
+    local function buildWheel()
+        if built then return end
+        built=true
+        for index=0,diameter-1 do
+            local y=(index+.5)*2/diameter-1
+            local span=math.sqrt(1-y*y)
+            local strip=frame(wheel,"Band",(1-span)*diameter/2,index,span*diameter,1,white,0)
+            local points={}
+            for sample=0,16 do
+                local x=(sample/8-1)*span
+                local h,s=polar(x,y)
+                points[sample+1]=ColorSequenceKeypoint.new(sample/16,Color3.fromHSV(h,s,1))
+            end
+            new("UIGradient","Spectrum",strip,{Color=ColorSequence.new(points)})
+        end
+    end
+    local function refresh(commit)
+        local color=Color3.fromHSV(angle,saturation,brightness)
+        local full=Color3.fromHSV(angle,saturation,1)
+        local theta=angle*2*math.pi
+        cursor.Position=UDim2.fromScale(.5+.5*math.cos(theta)*saturation,.5-.5*math.sin(theta)*saturation)
+        cursor.BackgroundColor3=full
+        ramp.Color=ColorSequence.new(full,rgb(0,0,0))
+        marker.Position=UDim2.new(0,-3,1-brightness,0)
+        currentColor.BackgroundColor3=color
+        code.Text=hex(color)
+        if not commit or not active then return end
+        colors[active]=color
+        if active._section and backendSet then
+            pcall(backendSet, active, "colorpicker", color, active._section)
+        end
+        for _,button in ipairs(chipViews[active] or {}) do button.BackgroundColor3=color end
+        if updateAvatar then updateAvatar() end
+        if updateIndicator then updateIndicator() end
+    end
+    local function restore()
+        if active then
+            angle,saturation,brightness=original:ToHSV()
+            refresh(true)
+        end
+    end
+    previous.Activated:Connect(restore)
+    code.FocusLost:Connect(function()
+        if not active then return end
+        local value=parse(code.Text)
+        if value then angle,saturation,brightness=value:ToHSV() end
+        refresh(value~=nil)
+    end)
+    local cancel=flat(popup,"Cancel",11,268,84,29,function() restore() close() end)
+    cancel.TextColor3=muted
+    local done=flat(popup,"Done",153,268,72,29,close)
+    local function sample(position)
+        local x=(position.X-mode.AbsolutePosition.X)/math.max(1,mode.AbsoluteSize.X)
+        local y=(position.Y-mode.AbsolutePosition.Y)/math.max(1,mode.AbsoluteSize.Y)
+        if mode==wheel then
+            angle,saturation=polar(2*x-1,2*y-1)
+        else
+            brightness=math.clamp(1-y,0,1)
+        end
+        refresh(true)
+    end
+    local function start(target,input)
+        if not active or drag then return end
+        if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
+        mode,drag=target,input
+        sample(input.Position)
+    end
+    wheel.InputBegan:Connect(function(input) start(wheel,input) end)
+    bar.InputBegan:Connect(function(input) start(bar,input) end)
+    listen(inputService.InputChanged,function(input)
+        if not drag then return end
+        if drag.UserInputType==Enum.UserInputType.Touch then
+            if input~=drag then return end
+        elseif input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+        sample(input.Position)
+    end)
+    listen(inputService.InputEnded,function(input)
+        if drag and (input==drag or (input.UserInputType==Enum.UserInputType.MouseButton1 and drag.UserInputType==input.UserInputType)) then
+            drag,mode=nil,nil
+        end
+    end)
+    listen(inputService.InputBegan,function(input)
+        if active and input.KeyCode==Enum.KeyCode.Escape then restore() close() end
+    end)
+    listen(inputService.WindowFocusReleased,function() drag,mode=nil,nil end)
+    listen(gui:GetPropertyChangedSignal("Enabled"),close)
+    local function open(row,button)
+        buildWheel()
+        active=row
+        original=hue(row)
+        angle,saturation,brightness=original:ToHSV()
+        if row._section=="Theme" and brightness<0.35 then brightness=1 end
+        previous.BackgroundColor3=original
+        title.Text=row[1]
+        done.TextColor3=accent
+        local factor=math.max(.01,scale.Scale)
+        local x=(button.AbsolutePosition.X-window.AbsolutePosition.X)/factor
+        local y=(button.AbsolutePosition.Y-window.AbsolutePosition.Y)/factor
+        x=x>260 and x-249 or x+29
+        y=math.clamp(y-130,10,H-312)
+        popup.Position=UDim2.fromOffset(x,y+5)
+        layer.Visible=true
+        refresh(false)
+        ease(popup,{Position=UDim2.fromOffset(x,y)})
+    end
+    return open,close
+end
+local openPicker,closePicker=mountPicker()
+
+  -- Bridge the Spektr controls to the original Specter backend flags.
+  local backendUI = type(getgenv)=="function" and getgenv().uishit or nil
+  local function slug(value)
+      return tostring(value or ""):lower():gsub("<[^>]->", ""):gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+  end
+  local sectionAliases = {
+      effects = { "gameplay" },
+      bullets = { "gameplay" },
+  }
+  local function findBackendFlag(row, kind, section)
+      if not backendUI or type(backendUI.ConfigFlags)~="table" then return nil end
+      local label=slug(row[1])
+      local suffix="/"..kind.."/"..label
+      local sectionSlug=slug(section)
+      local aliases=sectionAliases[sectionSlug]
+      local function sectionmatches(value)
+          if sectionSlug=="" or type(value)~="string" then return false end
+          local normal=slug(value)
+          if normal==sectionSlug then return true end
+          if aliases then
+              for _,alias in ipairs(aliases) do
+                  if normal==alias then return true end
+              end
+          end
+          return false
+      end
+      local parents={}
+      for _,name in ipairs(row._parents or {}) do parents[#parents+1]=slug(name) end
+      local best,bestScore=nil,-1
+      local metadata=backendUI.ControlMetadata
+      if type(metadata)=="table" then
+          for flag,setter in pairs(backendUI.ConfigFlags) do
+              if type(setter)=="function" and type(flag)=="string" then
+                  local meta=metadata[flag:gsub("_info$", "")]
+                  if type(meta)=="table" and meta.kind==kind and slug(meta.title)==label then
+                      local score=0
+                      if sectionmatches(meta.section) then
+                          score=score+40
+                      elseif sectionSlug~="" and slug(meta.tab or "")==sectionSlug then
+                          score=score+20
+                      end
+                      if type(meta.parent)=="string" and meta.parent~="" then
+                          local parentSlug=slug(meta.parent)
+                          for _,candidate in ipairs(parents) do
+                              if candidate==parentSlug then
+                                  score=score+60
+                                  break
+                              end
+                          end
+                      end
+                      if score>bestScore then best,bestScore=flag,score end
+                  end
+              end
+          end
+          if bestScore>=20 then return best end
+      end
+      best,bestScore=nil,-1
+      for flag,setter in pairs(backendUI.ConfigFlags) do
+          if type(setter)=="function" and type(flag)=="string" then
+              local normalized=flag:gsub("#%d+$", ""):gsub("^@", "")
+              if normalized:sub(-#suffix)==suffix then
+                  local score=0
+                  local inpath=false
+                  if sectionSlug~="" then
+                      if normalized:find("/"..sectionSlug.."/",1,true) then
+                          inpath=true
+                      elseif aliases then
+                          for _,alias in ipairs(aliases) do
+                              if normalized:find("/"..alias.."/",1,true) then inpath=true break end
+                          end
+                      end
+                  end
+                  if inpath then score=score+10 end
+                  if inpath and normalized:find("/"..kind,1,true) then score=score+2 end
+                  if score>bestScore then best,bestScore=flag,score end
+              end
+          end
+      end
+      -- Never silently bind an ambiguous label from another section.
+      if bestScore<10 then return nil end
+      return best
+  end
+  local function backendMetadata(row,kind,section)
+      local flag=findBackendFlag(row,kind,section)
+      if not (flag and backendUI.ControlMetadata) then return nil end
+      return backendUI.ControlMetadata[flag] or backendUI.ControlMetadata[flag:gsub("_info$", "")]
+  end
+  backendSet=function(row,kind,value,section)
+      local flag=findBackendFlag(row,kind,section)
+      if not flag then return false end
+      local setter=backendUI.ConfigFlags[flag]
+      return pcall(setter,value)
+  end
+  local function backendGet(row,kind,section)
+      local flag=findBackendFlag(row,kind,section)
+      return flag and backendUI.Flags[flag] or nil
+  end
+  local espTogglePaths = {
+      ["enable"] = { "Enabled" },
+      ["name"] = { "Name", "Enabled" },
+      ["use display name"] = { "Name", "UseDisplay" },
+      ["player icons"] = { "Name", "Icons" },
+      ["box"] = { "Box", "Enabled" },
+      ["box fill"] = { "Box", "Fill", "Enabled" },
+      ["chams"] = { "Highlight", "Enabled" },
+      ["healthbar"] = { "Bars", "HealthBar", "Enabled" },
+      ["healthbar text"] = { "Bars", "HealthBar", "Text", "Enabled" },
+      ["follow bar"] = { "Bars", "HealthBar", "Text", "FollowBar" },
+      ["ammo bar"] = { "Ammo", "Enabled" },
+      ["flags"] = { "Flags", "Enabled" },
+      ["weapon"] = { "Weapon", "Enabled" },
+      ["ammo text"] = { "Weapon", "AmmoText" },
+      ["weapon icons"] = { "WeaponIcon", "Enabled" },
+      ["distance"] = { "Distance", "Enabled" },
+      ["culled time"] = { "CulledTime" },
+      ["pulse animation"] = { "CulledTimePulse" },
+      ["avoid culled transparency"] = { "CulledTimeAvoidDim" },
+      ["skeleton"] = { "Skeleton", "Enabled" },
+      ["outline"] = { "Skeleton", "Outline" },
+      ["oof arrows"] = { "OofArrows", "Enabled" },
+      ["arrow outline"] = { "OofArrows", "Outline" },
+      ["team check"] = { "TeamCheck" },
+  }
+  local espToggleHides = {
+      ["name"] = "HideNames",
+      ["box"] = "HideBoxes",
+      ["box fill"] = "HideFills",
+      ["chams"] = "HideHighlights",
+      ["healthbar"] = "HideHealthbars",
+      ["distance"] = "HideDistances",
+  }
+  local function espToggleTarget(row)
+      local settings = type(getgenv)=="function" and getgenv().EspEnemiesSettings or nil
+      if type(settings)~="table" then return nil end
+      local path=espTogglePaths[row[1]]
+      if not path then return nil end
+      local holder=settings
+      for i=1,#path-1 do
+          holder=holder[path[i]]
+          if type(holder)~="table" then return nil end
+      end
+      return holder,path[#path]
+  end
+  local function espToggleGet(row)
+      local holder,key=espToggleTarget(row)
+      if not holder then return nil end
+      local value=holder[key]
+      return type(value)=="boolean" and value or nil
+  end
+  local function espToggleApply(row,state)
+      local holder,key=espToggleTarget(row)
+      if not holder then return nil end
+      holder[key]=state
+      local instance = type(getgenv)=="function" and getgenv().EspEnemiesInstance or nil
+      if type(instance)=="table" or type(instance)=="userdata" then
+          local title=row[1]
+          if state==false then
+              local method=espToggleHides[title]
+              if method and type(instance[method])=="function" then pcall(instance[method]) end
+              if title=="enable" and type(instance.List)=="table" then
+                  for _,entry in ipairs(instance.List) do pcall(instance.EntryHide,entry) end
+              elseif title=="healthbar text" and type(instance.List)=="table" then
+                  for _,entry in ipairs(instance.List) do if entry.LabelHp then entry.LabelHp.Visible=false end end
+              elseif title=="weapon" and type(instance.List)=="table" then
+                  for _,entry in ipairs(instance.List) do if entry.LabelWeapon then entry.LabelWeapon.Visible=false end end
+              elseif title=="skeleton" and type(instance.SkeletonHide)=="function" and type(instance.List)=="table" then
+                  for _,entry in ipairs(instance.List) do pcall(instance.SkeletonHide,entry) end
+              elseif title=="oof arrows" and type(instance.OofArrowHide)=="function" and type(instance.List)=="table" then
+                  for _,entry in ipairs(instance.List) do pcall(instance.OofArrowHide,entry) end
+              end
+          end
+          instance.ForceUpdate=true
+      end
+      local previewsync = type(getgenv)=="function" and getgenv().SpecterEspPreviewSync or nil
+      if type(previewsync)=="function" then pcall(previewsync) end
+      return true
+  end
+  local function syncESPValues(rows)
+      for _,row in ipairs(rows or {}) do
+          if row[2]=="Toggle" then
+              local value=espToggleGet(row)
+              if type(value)=="boolean" then values[row]=value end
+          end
+          if row.children then syncESPValues(row.children) end
+      end
+  end
+  local function cardSection(card)
+      local node=card
+      while node and node~=area do
+          if sections[node.Name] then return node.Name end
+          node=node.Parent
+      end
+      return ""
+  end
+control=function(card,row,y)
+    local name,kind=row[1],row[2]
+    local caption=label(card,name,16,y,268,15,rgb(192,192,195))
+    if kind=="Label" then
+        local value=text(card,"Value","—",297,y,121,30,13,muted)
+        value.TextXAlignment=Enum.TextXAlignment.Right
+        labelViews[name]=value
+        local info=getgenv().SpecterAdvancedInfo
+        local current=type(info)=="table" and info[name] or nil
+        if current~=nil and current~="" then value.Text=tostring(current) end
+        return
+    end
+    local chip=kind=="Colorpicker" and row or nil
+    if row.children then
+        for _,child in ipairs(row.children) do
+            if child[2]=="Colorpicker" then
+                chip=child
+                local parents={}
+                for i,v in ipairs(row._parents or {}) do parents[i]=v end
+                parents[#parents+1]=row[1]
+                child._parents=parents
+                break
+            end
+        end
+    end
+    if chip then
+        local section=cardSection(card)
+        local stored=backendGet(chip,"colorpicker",section)
+        if type(stored)=="table" and type(stored[1])=="string" then
+            local ok,color=pcall(Color3.fromHex,stored[1])
+            if ok and color then colors[chip]=color end
+        elseif typeof(stored)=="Color3" then
+            colors[chip]=stored
+        end
+        local square
+        square=key(card,"",kind=="Toggle" and 360 or 404,y+7,15,15,function()
+            chip._section=cardSection(card)
+            openPicker(chip,square)
+        end)
+        square.Name=name.."Color"
+        chipViews[chip]=chipViews[chip] or {}
+        table.insert(chipViews[chip],square)
+        square.BackgroundColor3=hue(chip)
+        stroke(square,rgb(77,77,82),.55)
+    end
+    if kind=="Toggle" then
+        local section=cardSection(card)
+        local initial=nil
+        if section=="ESP" then initial=espToggleGet(row) end
+        if initial==nil then initial=backendGet(row,"toggle",section) end
+        if type(initial)=="boolean" then values[row]=initial end
+        local switch,knob
+        local function sync(animate)
+            local active=enabled(row)
+            local color=active and accent or rgb(36,37,39)
+            local position=UDim2.fromOffset(active and 17 or 3,3)
+            local ink=active and rgb(13,17,21) or rgb(78,79,82)
+            caption.TextColor3=active and rgb(211,211,214) or rgb(164,164,168)
+            if animate then
+                ease(switch,{BackgroundColor3=color})
+                ease(knob,{Position=position,BackgroundColor3=ink})
+            else
+                switch.BackgroundColor3=color
+                knob.Position=position
+                knob.BackgroundColor3=ink
+            end
+        end
+        switch=key(card,"",384,y+5,34,20,function()
+            local section=cardSection(card)
+            local nextValue=not enabled(row)
+            backendSet(row,"toggle",nextValue,section)
+            if section=="ESP" then espToggleApply(row,nextValue) end
+            values[row]=nextValue
+            sync(true)
+            if updateAvatar then updateAvatar() end
+            if updateIndicator then updateIndicator() end
+        end)
+        switch.Name=name.."Switch"
+        switch.Corner.CornerRadius=UDim.new(0,10)
+        knob=frame(switch,"Knob",3,3,14,14,muted,0)
+        corner(knob,7)
+        sync(false)
+    elseif kind=="Slider" then
+        local section=cardSection(card)
+        local initial=backendGet(row,"slider",section)
+        local number=type(initial)=="number" and initial or 50
+        local metadata=backendMetadata(row,"slider",section)
+        local low=tonumber(metadata and metadata.min) or tonumber(row.min) or 0
+        local high=tonumber(metadata and metadata.max) or tonumber(row.max) or math.max(100,number*2)
+        local step=tonumber(metadata and metadata.float) or 1
+        if high<=low then high=low+1 end
+        local track=frame(card,"Track",297,y+14,120,4,base,0)
+        corner(track,2)
+        local fill=frame(track,"Fill",0,0,0,4,accent,0)
+        corner(fill,2)
+        local thumb=frame(track,"Thumb",0,-3,9,9,white,0)
+        corner(thumb,5)
+        local numberText=text(card,"Number",tostring(number),369,y-4,49,17,11,muted)
+        local function render(value,commit)
+            number=math.clamp(math.floor(value/step+0.5)*step,low,high)
+            local fraction=(number-low)/(high-low)
+            fill.Size=UDim2.fromScale(fraction,1)
+            thumb.Position=UDim2.new(fraction,-4,-0,3)
+            numberText.Text=string.format("%.2f",number)
+            if commit then backendSet(row,"slider",number,section) end
+        end
+        local hit=key(card,"",292,y+2,132,27,function() end)
+        hit.BackgroundTransparency=1
+        hit.Text=""
+        local dragging=false
+        local function fromPosition(x)
+            local fraction=math.clamp((x-track.AbsolutePosition.X)/math.max(1,track.AbsoluteSize.X),0,1)
+            render(low+(high-low)*fraction,true)
+        end
+        hit.InputBegan:Connect(function(input)
+            if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+                dragging=true
+                fromPosition(input.Position.X)
+            end
+        end)
+        local moveConnection=inputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+                fromPosition(input.Position.X)
+            end
+        end)
+        local endConnection=inputService.InputEnded:Connect(function(input)
+            if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false end
+        end)
+        card.Destroying:Connect(function() moveConnection:Disconnect() endConnection:Disconnect() end)
+        render(number,false)
+    elseif kind=="TextBox" then
+        local section=cardSection(card)
+        local entry=field(card,"Input","Enter value",290,y,128,30)
+        entry.Text=tostring(backendGet(row,"textbox",section) or "")
+        entry.FocusLost:Connect(function() backendSet(row,"textbox",entry.Text,section) end)
+    elseif kind=="Dropdown" then
+        local section=cardSection(card)
+        local current=backendGet(row,"dropdown",section)
+        local metadata=backendMetadata(row,"dropdown",section)
+        local choices=(metadata and metadata.values) or row.options or row.values or {}
+        local index=1
+        if type(current)=="table" then current=current[1] end
+        for i,v in ipairs(choices) do if v==current then index=i break end end
+        local button
+        button=key(card,tostring(current or (choices[index] or "Select")),286,y,132,29,function()
+            if #choices==0 then return end
+            index=index%#choices+1
+            button.Text=tostring(choices[index])
+            backendSet(row,"dropdown",choices[index],section)
+        end)
+        button.TextSize=12
+    elseif kind=="Keybind" then
+        local section=cardSection(card)
+        local button
+        button=key(card,"Bind key",295,y,123,29,function()
+            button.Text="Press a key..."
+            local connection
+            connection=inputService.InputBegan:Connect(function(input,processed)
+                if processed or input.KeyCode==Enum.KeyCode.Unknown then return end
+                connection:Disconnect()
+                button.Text=input.KeyCode.Name
+                backendSet(row,"keybind",{input.KeyCode.Name,"Hold"},section)
+            end)
+            card.Destroying:Once(function() if connection.Connected then connection:Disconnect() end end)
+        end)
+    elseif kind=="Player" then
+        local target=tostring(row[3] or "")
+        local tag=text(card,"Handle","@"..target,297,y,121,30,11,muted)
+        tag.TextXAlignment=Enum.TextXAlignment.Right
+        local list=getgenv().SpecterPlayerlist
+        local selected=(getgenv().SpecterPlayerlistSelected or (type(list)=="table" and list.Selected))==target
+        local whitelist=getgenv().SpecterWhitelist
+        local pl=getgenv().theme and getgenv().theme.playerlist
+        local plcolor=typeof(pl)=="Color3" and pl or rgb(234,184,146)
+        if selected then
+            caption.TextColor3=accent
+            tag.TextColor3=accent
+        elseif type(whitelist)=="table" and whitelist[row[4]] then
+            caption.TextColor3=plcolor
+            tag.TextColor3=plcolor
+        end
+        local hit=key(card,"",0,y,439,36,function()
+            local list=getgenv().SpecterPlayerlist
+            if type(list)=="table" then list.Selected=target end
+            getgenv().SpecterPlayerlistSelected=target
+            if type(list)=="table" and type(list.RefreshColors)=="function" then pcall(list.RefreshColors) end
+            if draw then task.defer(function() draw(true) end) end
+        end)
+        hit.Name="PlayerRow"
+        hit.BackgroundTransparency=1
+        hit.Text=""
+    elseif kind=="Button" then
+        key(card,name,288,y,130,29,function()
+            backendSet(row,"button",true,cardSection(card))
+            if name=="close menu" then gui.Enabled=false end
+            if name=="toggle legacy ui" then
+                local setmode = type(getgenv)=="function" and getgenv().SpecterSetUIMode
+                if setmode then pcall(setmode, "legacy") end
+            end
+            local section=cardSection(card)
+            if section=="Whitelist" or section=="Configuration" or section=="Skin configs" or section=="Theme" then
+                task.defer(function() if draw then draw(true) end end)
+            end
+        end)
+    elseif kind~="Colorpicker" then
+        local tail=text(card,"Value","›",265,y,153,30,20,muted)
+        tail.TextXAlignment=Enum.TextXAlignment.Right
+    end
+end
+local expandedRows={}
+listen(runService.Heartbeat,function()
+    local info=getgenv().SpecterAdvancedInfo
+    for name,object in pairs(labelViews) do
+        if object.Parent then
+            local current=type(info)=="table" and info[name] or nil
+            local want=(current~=nil and current~="") and tostring(current) or "—"
+            if object.Text~=want then object.Text=want end
+        end
+    end
+end)
+local function renderRows(card,rows,parent)
+    local top=48
+    local function render(list,depth,parents)
+        parents=parents or {}
+        for _,row in ipairs(list) do
+            row._parents=parents
+            local y=top
+            top=top+41
+            if depth>0 then
+                frame(card,"Inset",10,y-5,419,41,rgb(9,9,11),.56)
+                frame(card,"Rail",14+(depth-1)*14,y-5,2,41,accent,.5)
+            end
+            local group=frame(card,"Row",0,y,439,36,nil,1)
+            group.Name=row[1]
+            control(group,row,0)
+            group.Label.Position=UDim2.fromOffset(16+depth*15,0)
+            group.Label.Size=UDim2.fromOffset(264-depth*15,30)
+            if depth>0 then group.Label.TextSize=14 end
+            if row.children then
+                local opened=expandedRows[row]
+                local more=flat(group,opened and "−" or "···",312,-2,41,34,function()
+                    expandedRows[row]=not expandedRows[row]
+                    draw(true)
+                end)
+                more.Name="Options"
+                more.TextColor3=opened and accent or muted
+                more.TextSize=17
+            end
+            line(group,"Divider",16,35,404,1,rgb(27,27,29))
+            if row.children and expandedRows[row] then
+                local nextparents={}
+                for i,v in ipairs(parents) do nextparents[i]=v end
+                nextparents[#nextparents+1]=row[1]
+                render(row.children,depth+1,nextparents)
+            end
+        end
+    end
+    render(rows,0,{})
+    card.Size=UDim2.fromOffset(439,top)
+    return top
+end
+
+local function drawColumn(parent,names,wideCatalog)
+    parent:ClearAllChildren()
+    parent.CanvasPosition=Vector2.new(0,0)
+    parent.ScrollBarImageColor3=accent
+    local offset=2
+    local search=filter.Text:lower()
+    local function matches(name)
+        return string.find(name:lower(),search,1,true)~=nil
+    end
+    for _,name in ipairs(names) do
+        if name=="Avatar" then
+            avatar(parent)
+            offset=550
+        elseif name=="Auto buy" then
+            offset=buyMenu(parent,offset,matches)
+        elseif name=="Selection" or name=="Catalog" then
+            local category=selected[3]
+            local items=inventory[category]
+            if name=="Selection" then
+                local item=items[selectedItem[category]]
+                inspect(parent,item,function()
+                    detailCategory=nil
+                    draw()
+                    leftColumn.CanvasPosition=catalogScroll
+                end)
+                offset=550
+            else
+                local count=0
+                local columns=wideCatalog and 6 or 3
+                for index,item in ipairs(items) do
+                    local caption=titleFor(item)
+                    local found=matches(caption)
+                    if not found then
+                        for _,variant in ipairs(variants(item)) do
+                            if matches(variant.name) then found=true break end
+                        end
+                    end
+                    if found then
+                        local card=key(parent,"",3+147*(count%columns),3+132*math.floor(count/columns),137,123,function()
+                            catalogScroll=parent.CanvasPosition
+                            selectedItem[category]=index
+                            detailCategory=category
+                            draw()
+                        end)
+                        card.Name=caption
+                        card:SetAttribute("Index",index)
+                        card.BackgroundColor3=tint
+                        local ring=stroke(card,index==selectedItem[category] and accent or base,0)
+                        ring.Name="Outline"
+                        if item.mesh then
+                            local holder=frame(card,"Thumb",8,6,121,78,nil,1)
+                            local cam=buildmodelviewport(holder,item)
+                            cam.CFrame=CFrame.new(0,0,7.6)
+                        else
+                        new("ImageLabel","Icon",card,{BackgroundTransparency=1,Image=item.id,
+                            Position=UDim2.fromOffset(8,6),Size=UDim2.fromOffset(121,78),ScaleType=Enum.ScaleType.Fit})
+                        end
+                        text(card,"Caption",caption,4,84,129,28,13,white)
+                        revealTile(card,count,search=="" and not wideCatalog)
+                        count=count+1
+                    end
+                end
+                if count>0 then
+                    offset=132*math.ceil(count/columns)
+                    if search~="" then
+                        local first=parent:GetChildren()[1]
+                        selectedItem[category]=first:GetAttribute("Index")
+                        for _,tile in ipairs(parent:GetChildren()) do tile.Outline.Color=tile==first and accent or base end
+                    end
+                end
+            end
+        else
+            local entries=sections[name]
+            if name=="Players" then
+                entries={}
+                for _,member in ipairs(game:GetService("Players"):GetPlayers()) do
+                    table.insert(entries,{member.DisplayName,"Player",member.Name,member.UserId})
+                end
+            end
+            local rows={}
+            for _,row in ipairs(entries) do
+                if matches(name) or matches(row[1]) then table.insert(rows,row) end
+            end
+            if #rows>0 then
+                local card=surface(parent,name,offset,48)
+                offset=offset+renderRows(card,rows,parent)+14
+            end
+        end
+    end
+    if offset==2 then label(parent,"No matches",16,12,350,14,muted) end
+    parent.CanvasSize=UDim2.fromOffset(0,offset)
+end
+draw=function(keepScroll)
+    local leftOffset,rightOffset=leftColumn.CanvasPosition,rightColumn.CanvasPosition
+    closePicker()
+    chipViews={}
+    labelViews={}
+    stopViewer()
+    updateAvatar,updateIndicator=nil,nil
+    local page=navigation[currentGroup][selected[currentGroup]]
+    syncESPValues(sections.ESP)
+    local catalog=currentGroup==3 and selected[3]<=4
+    local detail=catalog and detailCategory==selected[3]
+    leftColumn.Visible=not detail
+    rightColumn.Visible=not catalog or detail
+    leftColumn.Position=UDim2.fromOffset(0,0)
+    rightColumn.Position=UDim2.fromOffset(detail and 0 or 458,0)
+    leftColumn.Size=UDim2.fromOffset(catalog and 905 or 447,552)
+    rightColumn.Size=UDim2.fromOffset(detail and 905 or 447,552)
+    if catalog then
+        if detail then
+            leftColumn:ClearAllChildren()
+            drawColumn(rightColumn,page[3])
+        else
+            rightColumn:ClearAllChildren()
+            drawColumn(leftColumn,page[2],true)
+        end
+    else
+        drawColumn(leftColumn,page[2])
+        drawColumn(rightColumn,page[3])
+    end
+    if applyvisiblerecolor then pcall(applyvisiblerecolor) end
+    if keepScroll then
+        leftColumn.CanvasPosition=leftOffset
+        rightColumn.CanvasPosition=rightOffset
+    end
+end
+do
+    local pending=false
+    local function themeredraw()
+        if pending then return end
+        pending=true
+        task.delay(0.2,function()
+            pending=false
+            if draw then pcall(draw,true) end
+        end)
+    end
+    pcall(function()
+        local tev=getgenv().theme_event
+        if tev and tev.Event then listen(tev.Event,themeredraw) end
+    end)
+end
+local switching=false
+displayPage=function(index)
+    closePicker()
+    detailCategory=nil
+    if index and index>4 then
+        stopViewer()
+        updateAvatar,updateIndicator=nil,nil
+        return
+    end
+    switching=true
+    if index then currentGroup=index end
+    if menu then menu:Destroy() end
+    menu=frame(subnav,"Categories",0,0,610,48,nil,1)
+    local specs={}
+    local position=10
+    for number,page in ipairs(navigation[currentGroup]) do
+        local width=math.max(70,#page[1]*8+26)
+        specs[number]={page[1],position,width,width-26}
+        position=position+width
+    end
+    buildTabs(menu,specs,selected[currentGroup],48,white,muted,accent,function(number)
+        switching=true
+        filter.Visible=currentGroup==3 and number<=4
+        filter.PlaceholderText=filter.Visible and "Search skins" or "Filter rows"
+        selected[currentGroup]=number
+        detailCategory=nil
+        filter.Text=""
+        switching=false
+        draw()
+    end)
+end
+openSearch=function()
+    if not area.Visible then mainSelect(currentGroup) end
+    filter.Visible=true
+    filter:CaptureFocus()
+end
+filter:GetPropertyChangedSignal("Text"):Connect(function()
+    if not switching then
+        detailCategory=nil
+        draw()
+    end
+end)
+local function updateRoster()
+    if area.Visible and currentGroup==2 and selected[2]==4 then draw() end
+end
+local function refreshSkinCatalog()
+    local previous=skinCatalogRaw
+    getavaiableskins()
+    if previous~=skinCatalogRaw and area.Visible and currentGroup==3 and selected[3]<=2 then draw() end
+end
+pcall(function()
+    listen(skinCatalogStorage:GetAttributeChangedSignal("AvaiableSkins"),function() task.defer(refreshSkinCatalog) end)
+    listen(skinCatalogStorage:GetAttributeChangedSignal("AvailableSkins"),function() task.defer(refreshSkinCatalog) end)
+end)
+listen(game:GetService("Players").PlayerAdded,updateRoster)
+listen(game:GetService("Players").PlayerRemoving,function()
+    task.defer(function() if gui.Parent then updateRoster() end end)
+end)
+displayPage(2)
+
+task.defer(function()
+    if type(getcustomasset)~="function" or type(isfile)~="function" then return end
+    pcall(function() if not isfolder("specter") then makefolder("specter") end end)
+                local previewbaseasset, previewoverlayasset
+                local function loadpreviewasset(name, url)
+                    local path = "specter/" .. name
+                    pcall(function()
+                        if not isfile(path) then
+                            writefile(path, game:HttpGet(url))
+                        end
+                    end)
+                    local ok, asset = pcall(getcustomasset, path)
+                    if ok and asset and asset ~= "" then return asset end
+                    return nil
+                end
+                previewbaseasset = loadpreviewasset("nettspend1.png", "https://raw.githubusercontent.com/elegantrtf2/nettspend/main/nettspend1.png")
+                previewoverlayasset = loadpreviewasset("nettspend2.png", "https://raw.githubusercontent.com/elegantrtf2/nettspend/main/nettspend2.png")
+    if previewbaseasset and gui.Parent then
+        baseAsset,overlayAsset=previewbaseasset,previewoverlayasset
+        if area.Visible and currentGroup==2 and selected[2]==1 then draw() end
+    end
+end)
+
+end
+mountInterior()
+local previous = playerGui:FindFirstChild("SpektrUI")
+if previous and previous:IsA("ScreenGui") then previous:Destroy() end
+gui.Parent = playerGui
+getgenv().SpektrUI = gui
+fit()
+
+do
+    local espinstance = type(getgenv)=="function" and getgenv().EspEnemiesInstance or nil
+    if type(espinstance)=="table" or type(espinstance)=="userdata" then
+        espinstance.ForceUpdate=true
+    end
+    local previewsync = type(getgenv)=="function" and getgenv().SpecterEspPreviewSync or nil
+    if type(previewsync)=="function" then pcall(previewsync) end
+end
+
+task.spawn(function()
+    local expiry = os.clock() + 4
+    repeat
+        if not gui.Parent or logo.IsLoaded then break end
+        task.wait(0.15)
+    until os.clock() >= expiry
+    if not gui.Parent then return end
+    if not logo.IsLoaded then
+        logo.Image = "rbxthumb://type=Asset&id="..LOGO_ID.."&w=420&h=420"
+    end
+end)
+
+
+
+do
+    if getgenv().SpecterUIMode == nil then getgenv().SpecterUIMode = "new" end
+
+    local function modeshouldshowlegacy()
+        return getgenv().SpecterUIMode == "legacy"
+    end
+
+    getgenv().SpecterRedrawSpektr = function()
+        if draw and gui and gui.Enabled then pcall(draw, true) end
+    end
+
+    local function wirelegacy(legacy)
+        if legacy == nil or getgenv().SpecterLegacyWired then return end
+        getgenv().SpecterLegacyWired = true
+        legacy.Enabled = modeshouldshowlegacy()
+        if gui then gui.Enabled = not modeshouldshowlegacy() end
+        local frame = legacy:FindFirstChild("BackgroundFrame")
+        if frame and gui then
+            frame:GetPropertyChangedSignal("Visible"):Connect(function()
+                if getgenv().SpecterUIMode ~= "new" then return end
+                task.defer(function()
+                    if getgenv().SpecterUIMode ~= "new" then return end
+                    if gui and gui.Parent and gui.Enabled ~= frame.Visible then
+                        gui.Enabled = frame.Visible
+                    end
+                end)
+            end)
+        end
+        legacy:GetPropertyChangedSignal("Enabled"):Connect(function()
+            if not legacy.Parent then return end
+            local want = modeshouldshowlegacy()
+            if legacy.Enabled ~= want then legacy.Enabled = want end
+        end)
+    end
+
+    getgenv().SpecterSetUIMode = function(mode)
+        mode = (mode == "legacy") and "legacy" or "new"
+        getgenv().SpecterUIMode = mode
+        local legacy = getgenv().SpecterUIRoot
+        if mode == "legacy" and not legacy then
+            local builder = getgenv().SpecterBuildLegacyUI
+            if builder then
+                local ok, built = pcall(builder)
+                if ok then legacy = built end
+            end
+            if legacy then wirelegacy(legacy) end
+        end
+        if legacy then
+            local frame = legacy:FindFirstChild("BackgroundFrame")
+            if frame and not frame.Visible and getgenv().ToggleMenuVisibility then
+                pcall(getgenv().ToggleMenuVisibility)
+            end
+            legacy.Enabled = (mode == "legacy")
+            if gui then
+                gui.Enabled = (mode == "new") and (frame == nil or frame.Visible)
+            end
+        elseif gui then
+            gui.Enabled = (mode == "new")
+        end
+        if mode == "new" and gui and gui.Enabled then
+            if fit then pcall(fit) end
+            task.defer(function()
+                local redraw = getgenv().SpecterRedrawSpektr
+                if redraw then pcall(redraw) end
+            end)
+        end
+    end
+
+    local existing = getgenv().SpecterUIRoot
+    if existing then
+        wirelegacy(existing)
+    end
+    if gui then gui.Enabled = not modeshouldshowlegacy() end
+end
