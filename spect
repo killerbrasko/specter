@@ -1,3 +1,7 @@
+-- specter legacy ui, loaded with SinfulCapability("old") and run with Old()
+-- everything that is already a global in the main script (instancenew, udim2new,
+-- color3*, tweenService, coreguiService, task, getgenv) is used as is; the few
+-- locals the main script keeps are handed over through getgenv().SpecterLegacyEnv
 local env = (type(getgenv) == "function" and getgenv().SpecterLegacyEnv) or {}
 local getgenv = env.getgenv or getgenv
 local task = env.task or task
@@ -611,7 +615,7 @@ local settings_icon = env.settings_icon
         UI["1"] = instancenew("ScreenGui", coreguiService)
         UI["1"]["Name"] = [[specter.club]]
         UI["1"]["ZIndexBehavior"] = Enum.ZIndexBehavior.Global
-        UI["1"].DisplayOrder = 100000
+        UI["1"].DisplayOrder = 2147483647
         getgenv().SpecterUIRoot = UI["1"]
         local normalisemenutext = getgenv().SpecterNormalizeMenuText
         if normalisemenutext then pcall(normalisemenutext, UI["1"]) end
