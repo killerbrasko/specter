@@ -1,3 +1,5 @@
+-- spektr ui (the default menu), loaded with loadstring(game:HttpGet(...))()
+-- the script keeps two values as locals; they are handed over in SpektrEnv
 local env = (type(getgenv) == "function" and getgenv().SpektrEnv) or {}
 local ctx = env.ctx
 local UserInterface = env.core or (type(getgenv) == "function" and getgenv().uishit)
@@ -916,23 +918,10 @@ local sections = {
         }},
         {"extend angles", "Toggle", children={
             {"forward ticks", "Slider"},
+            {"backtrack", "Slider"},
+            {"movement lead", "Slider"},
         }},
         {"use camera origin", "Toggle"},
-        {"origin scan", "Toggle", children={
-            {"origin radius", "Slider"},
-            {"origin scans", "Slider"},
-            {"scan methods", "Dropdown"},
-            {"scanning modes", "Dropdown"},
-        }},
-        {"visualize origin scan", "Toggle", children={
-            {"origin scan color", "Colorpicker"},
-            {"remain last pos", "Toggle"},
-            {"lerp camera", "Toggle"},
-        }},
-        {"origin range visualizer", "Toggle", children={
-            {"valid color", "Colorpicker"},
-            {"too far color", "Colorpicker"},
-        }},
         {"body if lethal", "Toggle"},
         {"prioritize", "Toggle", children={
             {"fallback", "Toggle"},
@@ -4365,19 +4354,29 @@ if not previous then
     pcall(function() previous = game:GetService("CoreGui"):FindFirstChild("SpektrUI") end)
 end
 if previous and previous:IsA("ScreenGui") then previous:Destroy() end
--- core gui (or hui) so the menu draws over the roblox pause menu
-local uiparent = playerGui
+-- parent above the game ui (over the roblox pause menu) but fall back until it sticks
+local uiparents = {}
 do
+    local okc, core = pcall(function() return game:GetService("CoreGui") end)
+    if okc and core then uiparents[#uiparents + 1] = core end
     local okh, hui = pcall(function() return gethui and gethui() end)
-    if okh and hui then
-        uiparent = hui
-    else
-        local okc, core = pcall(function() return game:GetService("CoreGui") end)
-        if okc and core then uiparent = core end
+    if okh and hui then uiparents[#uiparents + 1] = hui end
+    uiparents[#uiparents + 1] = playerGui
+end
+local attached = false
+for _, target in ipairs(uiparents) do
+    if not attached and target ~= nil then
+        pcall(function() if type(setExploitIdentity) == "function" then setExploitIdentity() end end)
+        pcall(function() gui.Parent = target end)
+        attached = gui.Parent ~= nil
     end
 end
-gui.Parent = uiparent
+if not attached then
+    pcall(function() gui.Parent = playerGui end)
+    attached = gui.Parent ~= nil
+end
 getgenv().SpektrUI = gui
+getgenv().SpektrParentOK = attached
 fit()
 
 do
